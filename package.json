@@ -1,0 +1,30 @@
+{
+  "name": "dicionario",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Dicionário e tradutor offline (Tauri 2 + Svelte 5)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tauri-apps/cli": "^2.13.1",
+    "@tsconfig/svelte": "^5.0.9",
+    "@types/node": "^22.20.8",
+    "svelte": "^5.61.0",
+    "svelte-check": "^4.8.0",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2"
+  }
+}

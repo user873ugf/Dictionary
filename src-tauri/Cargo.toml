@@ -1,0 +1,24 @@
+[package]
+name = "dicionario"
+description = "Dicionário e tradutor offline"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+# O sufixo `_lib` evita conflito de nomes entre a lib e o binário no Windows
+# (https://github.com/rust-lang/cargo/issues/8519).
+name = "dicionario_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.6", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", features = [] }
+serde.workspace = true
+serde_json.workspace = true
+dict-core.workspace = true
+translate-core.workspace = true
+selection.workspace = true

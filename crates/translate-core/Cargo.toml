@@ -1,0 +1,9 @@
+[package]
+name = "translate-core"
+description = "Tradução offline. Na fase 5 recebe o CTranslate2 (ct2rs) com OPUS-MT EN<->PT."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+dict-core.workspace = true

@@ -1,0 +1,10 @@
+[package]
+name = "builder"
+description = "CLI que gera os pacotes .sqlite do dicionário a partir dos dumps (fase 2)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+dict-core.workspace = true

@@ -1,0 +1,24 @@
+# Rust
+/target/
+
+# Node / Vite
+node_modules/
+/dist/
+*.local
+vite.config.ts.timestamp-*
+
+# Tauri
+/src-tauri/gen/schemas
+
+# Dados e modelos (gerados pelo builder, nunca entram no Git)
+/data/*
+!/data/.gitkeep
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.env
+.env.*

@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = [
+    "src-tauri",
+    "crates/dict-core",
+    "crates/translate-core",
+    "crates/selection",
+    "builder",
+]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.92"
+
+[workspace.dependencies]
+dict-core = { path = "crates/dict-core" }
+translate-core = { path = "crates/translate-core" }
+selection = { path = "crates/selection" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
