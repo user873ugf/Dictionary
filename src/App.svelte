@@ -1,20 +1,45 @@
 <script lang="ts">
-  import { classifyQuery, getAppInfo, isTauri, type AppInfo, type QueryKind } from "./lib/api";
+  import { listen } from "@tauri-apps/api/event";
+  import {
+    classifyQuery,
+    getAppInfo,
+    getSettings,
+    isTauri,
+    type AppInfo,
+    type Page,
+    type QueryKind,
+  } from "./lib/api";
+  import Settings from "./lib/components/Settings.svelte";
   import { formatShortcut, packFileName, queryKindLabel } from "./lib/format";
 
   let info = $state<AppInfo | null>(null);
   let error = $state<string | null>(null);
   let query = $state("");
   let kind = $state<QueryKind>("empty");
+  let page = $state<Page>("home");
+
+  function loadInfo() {
+    getAppInfo()
+      .then((value) => (info = value))
+      .catch((e) => (error = String(e)));
+  }
 
   $effect(() => {
     if (!isTauri()) {
       error = "Abra pelo app (npm run tauri dev) para falar com o núcleo Rust.";
       return;
     }
-    getAppInfo()
-      .then((value) => (info = value))
-      .catch((e) => (error = String(e)));
+    loadInfo();
+    // Se um atalho não pôde ser registrado ao abrir, vai direto às configurações.
+    getSettings().then((v) => {
+      if (v.status.errors.length > 0) page = "settings";
+    });
+    const unlisten = listen<Page>("navigate", (e) => (page = e.payload));
+    return () => void unlisten.then((f) => f());
+  });
+
+  $effect(() => {
+    if (page === "home" && isTauri()) loadInfo();
   });
 
   $effect(() => {
@@ -29,14 +54,35 @@
 <main>
   <header>
     <h1>Dicionário</h1>
-    <p class="subtitle">Dicionário e tradutor offline · fase 0</p>
+    <p class="subtitle">Dicionário e tradutor offline · fase 1</p>
+    <nav>
+      <button type="button" class:active={page === "home"} onclick={() => (page = "home")}>
+        Início
+      </button>
+      <button type="button" class:active={page === "settings"} onclick={() => (page = "settings")}>
+        Configurações
+      </button>
+    </nav>
   </header>
 
   {#if error}
     <p class="error">{error}</p>
   {/if}
 
-  {#if info}
+  {#if page === "settings" && isTauri()}
+    <Settings />
+  {:else if info}
+    <section class="card">
+      <h2>Como usar</h2>
+      <p class="howto">
+        Selecione um texto em qualquer programa e aperte
+        <kbd>{formatShortcut(info.settings.shortcuts.translate, info.os)}</kbd> para traduzir ou
+        <kbd>{formatShortcut(info.settings.shortcuts.dictionary, info.os)}</kbd> para abrir no
+        dicionário. O app continua na bandeja quando esta janela é fechada; para sair, use o menu do
+        ícone da bandeja.
+      </p>
+    </section>
+
     <section class="card">
       <h2>Ambiente</h2>
       <dl>
@@ -50,7 +96,7 @@
     </section>
 
     <section class="card">
-      <h2>Padrões</h2>
+      <h2>Configuração atual</h2>
       <dl>
         <dt>Traduzir seleção</dt>
         <dd><kbd>{formatShortcut(info.settings.shortcuts.translate, info.os)}</kbd></dd>
@@ -58,6 +104,8 @@
         <dd><kbd>{formatShortcut(info.settings.shortcuts.dictionary, info.os)}</kbd></dd>
         <dt>Pacotes</dt>
         <dd>{info.settings.packs.map(packFileName).join(", ")}</dd>
+        <dt>Iniciar com o sistema</dt>
+        <dd>{info.settings.autostart ? "Sim" : "Não"}</dd>
         <dt>Fontes de dados</dt>
         <dd>{info.settings.data_sources === "open_only" ? "Só fontes abertas" : "Abertas e licenciadas"}</dd>
       </dl>
@@ -84,8 +132,34 @@
     margin: 0;
     font-size: 2rem;
   }
+  nav {
+    display: flex;
+    gap: 0.25rem;
+    margin-bottom: 1.25rem;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+  }
+  nav button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    padding: 0.4rem 0.8rem;
+    margin-bottom: -1px;
+    cursor: pointer;
+    opacity: 0.7;
+  }
+  nav button.active {
+    opacity: 1;
+    border-bottom-color: #2f6fde;
+    font-weight: 600;
+  }
+  .howto {
+    margin: 0;
+    line-height: 1.8;
+  }
   .subtitle {
-    margin: 0.25rem 0 1.5rem;
+    margin: 0.25rem 0 1rem;
     opacity: 0.7;
   }
   .card {

@@ -18,7 +18,22 @@
         "width": 900,
         "height": 640,
         "minWidth": 480,
-        "minHeight": 360
+        "minHeight": 360,
+        "visible": false,
+        "center": true
+      },
+      {
+        "label": "popup",
+        "title": "Dicionário",
+        "width": 420,
+        "height": 280,
+        "visible": false,
+        "decorations": false,
+        "resizable": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "focus": false,
+        "shadow": true
       }
     ],
     "security": {
