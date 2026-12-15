@@ -164,6 +164,7 @@ pub fn clean(raw: &str) -> Option<(String, bool)> {
 
 /// `true` se o texto tem algo além de espaços (usado pelos métodos para
 /// decidir se passam para a reserva).
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) fn has_text(s: &str) -> bool {
     s.chars().any(|c| !c.is_whitespace() && c != '\0')
 }
