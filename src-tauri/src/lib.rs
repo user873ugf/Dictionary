@@ -1,14 +1,45 @@
-//! App Tauri: janela principal e comandos chamados pela interface.
+//! App Tauri: bandeja, atalhos globais, popup e comandos chamados pela interface.
 //!
-//! Fase 0: uma janela com informações do app. Bandeja, atalhos globais e
-//! popup chegam na fase 1.
+//! O app fica na bandeja. A janela principal (`main`) abre pelo ícone da
+//! bandeja; o popup (`popup`) abre perto do cursor quando um atalho dispara.
+//! Fechar qualquer janela só a esconde; o app sai pelo menu da bandeja.
 
+mod capture;
+mod popup;
 mod settings;
+mod shortcuts;
+mod tray;
 
-use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
 use settings::Settings;
+use tauri::{AppHandle, Emitter, Manager, Runtime, WindowEvent};
+use tauri_plugin_autostart::ManagerExt as _;
+use tauri_plugin_global_shortcut::ShortcutState as KeyState;
 
-/// Informações mostradas na tela inicial da fase 0.
+use capture::{CaptureResult, CaptureState};
+use shortcuts::{Report, ShortcutState};
+
+/// Argumento passado pelo início automático: abre só na bandeja.
+pub const AUTOSTART_ARG: &str = "--autostart";
+
+/// Página da janela principal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Page {
+    Home,
+    Settings,
+}
+
+/// Configurações em memória e onde ficam salvas.
+pub struct SettingsState {
+    path: PathBuf,
+    current: Mutex<Settings>,
+}
+
+/// Informações mostradas na tela inicial.
 #[derive(Debug, Serialize)]
 pub struct AppInfo {
     pub name: &'static str,
@@ -18,35 +49,210 @@ pub struct AppInfo {
     pub settings: Settings,
 }
 
-pub fn app_info() -> AppInfo {
+pub fn app_info(settings: Settings) -> AppInfo {
     AppInfo {
         name: "Dicionário",
         version: env!("CARGO_PKG_VERSION"),
         os: std::env::consts::OS,
         selection_backend: format!("{:?}", selection::detect()),
-        settings: Settings::default(),
+        settings,
     }
 }
 
+/// Mostra a janela principal na página pedida.
+pub fn show_main<R: Runtime>(app: &AppHandle<R>, page: Page) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        let _ = app.emit_to("main", "navigate", page);
+    }
+}
+
+fn current_settings<R: Runtime>(app: &AppHandle<R>) -> Settings {
+    app.state::<SettingsState>().current.lock().unwrap().clone()
+}
+
+/// Liga ou desliga o início automático. Devolve a mensagem de erro, se houver.
+fn apply_autostart<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Result<(), String> {
+    let launcher = app.autolaunch();
+    if launcher.is_enabled().unwrap_or(!enabled) == enabled {
+        return Ok(());
+    }
+    if enabled {
+        launcher.enable()
+    } else {
+        launcher.disable()
+    }
+    .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
-fn get_app_info() -> AppInfo {
-    app_info()
+fn get_app_info(app: AppHandle) -> AppInfo {
+    app_info(current_settings(&app))
 }
 
 /// Classifica o texto em "consultar" ou "traduzir" (usado pela caixa de teste da interface).
 #[tauri::command]
 fn classify_query(text: String) -> &'static str {
-    match dict_core::classify(&text) {
-        dict_core::QueryKind::Empty => "empty",
-        dict_core::QueryKind::Lookup => "lookup",
-        dict_core::QueryKind::Sentence => "sentence",
+    capture::kind_label(&text)
+}
+
+#[derive(Debug, Serialize)]
+struct SettingsView {
+    settings: Settings,
+    defaults: Settings,
+    /// Erros do registro atual dos atalhos (ex.: outro programa já usa).
+    status: Report,
+    /// Estado real do início automático no sistema.
+    autostart_enabled: Option<bool>,
+    os: &'static str,
+}
+
+#[tauri::command]
+fn get_settings(app: AppHandle) -> SettingsView {
+    SettingsView {
+        settings: current_settings(&app),
+        defaults: Settings::default(),
+        status: shortcuts::status(&app),
+        autostart_enabled: app.autolaunch().is_enabled().ok(),
+        os: std::env::consts::OS,
     }
+}
+
+/// Checa os atalhos enquanto o usuário edita (sem salvar).
+#[tauri::command]
+fn check_shortcuts(app: AppHandle, shortcuts: settings::Shortcuts) -> Report {
+    shortcuts::check_available(&app, &shortcuts)
+}
+
+/// Salva as configurações. Devolve os avisos; em caso de erro nada muda.
+#[tauri::command]
+fn save_settings(app: AppHandle, settings: Settings) -> Result<Report, Report> {
+    let state = app.state::<SettingsState>();
+    let old = state.current.lock().unwrap().clone();
+
+    let mut report = shortcuts::validate(&settings.shortcuts, std::env::consts::OS);
+    if !report.is_ok() {
+        return Err(report);
+    }
+    if settings.shortcuts != old.shortcuts {
+        shortcuts::apply(&app, &settings.shortcuts)?;
+    }
+    if let Err(e) = apply_autostart(&app, settings.autostart) {
+        report.warnings.push(shortcuts::Issue {
+            field: shortcuts::Action::Translate,
+            message: format!("Não foi possível mudar o início automático: {e}"),
+        });
+    }
+    if let Err(e) = settings.save(&state.path) {
+        report.warnings.push(shortcuts::Issue {
+            field: shortcuts::Action::Translate,
+            message: format!("As configurações valem até fechar o app, mas não foram salvas: {e}"),
+        });
+    }
+    *state.current.lock().unwrap() = settings;
+    Ok(report)
+}
+
+/// Pausa os atalhos enquanto o usuário grava um novo.
+#[tauri::command]
+fn set_shortcuts_paused(app: AppHandle, paused: bool) {
+    shortcuts::set_paused(&app, paused);
+}
+
+#[tauri::command]
+fn get_last_capture(app: AppHandle) -> Option<CaptureResult> {
+    capture::last(&app)
+}
+
+#[tauri::command]
+fn hide_popup(app: AppHandle) {
+    popup::hide(&app);
+}
+
+#[tauri::command]
+fn open_main(app: AppHandle, page: Page) {
+    popup::hide(&app);
+    show_main(&app, page);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_app_info, classify_query])
+        // Precisa ser o primeiro plugin: uma segunda cópia do app só traz a
+        // janela da primeira para a frente.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main(app, Page::Home);
+        }))
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg(AUTOSTART_ARG)
+                .build(),
+        )
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    if event.state == KeyState::Pressed
+                        && let Some(action) = shortcuts::action_for(app, shortcut)
+                    {
+                        capture::trigger(app, action);
+                    }
+                })
+                .build(),
+        )
+        .manage(ShortcutState::default())
+        .manage(CaptureState::default())
+        .setup(|app| {
+            let handle = app.handle();
+            let path = app.path().app_config_dir()?.join(settings::FILE_NAME);
+            let loaded = Settings::load(&path);
+            app.manage(SettingsState {
+                path,
+                current: Mutex::new(loaded.clone()),
+            });
+
+            tray::create(handle)?;
+            let shortcuts_ok = shortcuts::apply_at_startup(handle, &loaded.shortcuts);
+
+            // Em modo dev o executável fica em target/debug; só sincroniza o
+            // início automático em builds de release (ou quando o usuário
+            // muda a opção nas configurações).
+            if !cfg!(debug_assertions)
+                && let Err(e) = apply_autostart(handle, loaded.autostart)
+            {
+                eprintln!("início automático: {e}");
+            }
+
+            let from_autostart = std::env::args().any(|a| a == AUTOSTART_ARG);
+            if !shortcuts_ok {
+                show_main(handle, Page::Settings);
+            } else if !from_autostart {
+                show_main(handle, Page::Home);
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            WindowEvent::Focused(false) if window.label() == popup::LABEL => {
+                let _ = window.hide();
+            }
+            _ => {}
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_app_info,
+            classify_query,
+            get_settings,
+            check_shortcuts,
+            save_settings,
+            set_shortcuts_paused,
+            get_last_capture,
+            hide_popup,
+            open_main,
+        ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o app");
 }
@@ -56,8 +262,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn app_info_has_version_and_defaults() {
-        let info = app_info();
+    fn app_info_has_version_and_settings() {
+        let info = app_info(Settings::default());
         assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
         assert_eq!(info.settings, Settings::default());
     }

@@ -10,6 +10,13 @@ export function formatShortcut(accelerator: string, os: string): string {
         case "CommandOrControl":
         case "CmdOrCtrl":
           return mac ? "⌘" : "Ctrl";
+        case "Control":
+        case "Ctrl":
+          return mac ? "⌃" : "Ctrl";
+        case "Super":
+        case "Command":
+        case "Cmd":
+          return mac ? "⌘" : os === "windows" ? "Win" : "Super";
         case "Alt":
         case "Option":
           return mac ? "⌥" : "Alt";
@@ -37,4 +44,15 @@ const KIND_LABELS = {
 
 export function queryKindLabel(kind: keyof typeof KIND_LABELS): string {
   return KIND_LABELS[kind];
+}
+
+const METHOD_LABELS: Record<string, string> = {
+  ui_automation: "lido via UI Automation",
+  clipboard: "lido via Ctrl+C",
+  primary_selection: "lido da seleção primária",
+};
+
+/** Como o texto foi lido, para o rodapé do popup. */
+export function methodLabel(method: string | null): string {
+  return method ? (METHOD_LABELS[method] ?? method) : "";
 }

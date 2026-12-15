@@ -4,8 +4,22 @@ Dicionário (PT→PT, EN→EN, EN→PT) e tradutor 100% offline, que fica na ban
 do sistema e é chamado por atalho sobre o texto selecionado. Feito com Rust,
 Tauri 2 e Svelte 5 + TypeScript.
 
-> Estado atual: **fase 0 (fundação)**. O app abre uma janela com as
-> informações do ambiente e os padrões; bandeja, atalhos e popup chegam na fase 1.
+> Estado atual: **fase 1 (app base)**. O app fica na bandeja, pode iniciar com o
+> sistema e tem dois atalhos globais configuráveis. Ao apertar um deles, lê o
+> texto selecionado em qualquer programa e mostra num popup perto do cursor.
+> Tradução e verbetes chegam nas fases 2 a 5.
+
+## Uso
+
+- `Ctrl+Alt+T`: traduzir o texto selecionado. `Ctrl+Alt+D`: abrir no dicionário.
+  Os dois podem ser trocados em **Configurações**, que avisa sobre conflitos.
+- Fechar a janela só a esconde; o app continua na bandeja. Para sair, use o
+  menu do ícone da bandeja.
+- No Windows a seleção é lida por UI Automation; se o programa não expuser a
+  seleção, o app simula `Ctrl+C` e depois devolve a área de transferência
+  como estava. No Linux, lê a seleção primária. No macOS a captura chega na fase 7.
+- As configurações ficam em `settings.json` na pasta de configuração do app
+  (`%APPDATA%\io.github.user873ugf.dicionario` no Windows).
 
 ## Estrutura
 
@@ -13,11 +27,11 @@ Tauri 2 e Svelte 5 + TypeScript.
 Cargo.toml              # workspace Rust
 package.json            # interface (Svelte + Vite)
 src/                    # interface
-src-tauri/              # app Tauri: janelas, comandos, (fase 1) bandeja e atalhos
+src-tauri/              # app Tauri: bandeja, atalhos, popup, configurações
 crates/
   dict-core/            # idiomas, normalização de consultas, (fase 3) busca
   translate-core/       # interface do tradutor, (fase 5) ct2rs + OPUS-MT
-  selection/            # captura do texto selecionado por sistema (fase 1)
+  selection/            # captura do texto selecionado por sistema
 builder/                # CLI que gera os pacotes .sqlite (fase 2)
 data/                   # dumps e pacotes gerados (fora do Git)
 docs/                   # decisões e arquitetura

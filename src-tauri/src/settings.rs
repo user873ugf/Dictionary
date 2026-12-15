@@ -1,11 +1,18 @@
-//! Configurações padrão do app.
+//! Configurações do app: padrões e arquivo `settings.json`.
 //!
 //! Tudo que é "decisão padrão fácil de mudar" fica aqui, num lugar só.
-//! Na fase 1 estes valores passam a ser salvos e editáveis pelo usuário;
-//! por enquanto só servem de padrão.
+//! O arquivo fica na pasta de configuração do app
+//! (`%APPDATA%\io.github.user873ugf.dicionario` no Windows). Campos que
+//! faltarem no arquivo voltam ao padrão.
+
+use std::fs;
+use std::path::Path;
 
 use dict_core::{DictionaryPack, Language};
 use serde::{Deserialize, Serialize};
+
+/// Nome do arquivo dentro da pasta de configuração do app.
+pub const FILE_NAME: &str = "settings.json";
 
 /// Atalho de traduzir o texto selecionado (formato de acelerador do Tauri).
 /// `CommandOrControl` vira Ctrl no Windows/Linux e Cmd no macOS.
@@ -24,12 +31,14 @@ pub enum DataSourcePolicy {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Shortcuts {
     pub translate: String,
     pub dictionary: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     pub shortcuts: Shortcuts,
     /// Idioma de destino das traduções.
@@ -37,17 +46,45 @@ pub struct Settings {
     /// Pacotes de dicionário que o app procura na pasta de dados.
     pub packs: Vec<DictionaryPack>,
     pub data_sources: DataSourcePolicy,
-    /// Iniciar junto com o sistema (ativado na fase 1).
+    /// Iniciar junto com o sistema.
     pub autostart: bool,
+}
+
+impl Default for Shortcuts {
+    fn default() -> Self {
+        Shortcuts {
+            translate: DEFAULT_TRANSLATE_SHORTCUT.to_string(),
+            dictionary: DEFAULT_DICTIONARY_SHORTCUT.to_string(),
+        }
+    }
+}
+
+impl Settings {
+    /// Lê o arquivo; se não existir ou estiver corrompido, usa os padrões.
+    pub fn load(path: &Path) -> Settings {
+        fs::read_to_string(path)
+            .ok()
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default()
+    }
+
+    /// Grava o arquivo, criando a pasta se preciso. Escreve num arquivo
+    /// temporário e renomeia, para não deixar um JSON pela metade.
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        let tmp = path.with_extension("json.tmp");
+        fs::write(&tmp, json)?;
+        fs::rename(&tmp, path)
+    }
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            shortcuts: Shortcuts {
-                translate: DEFAULT_TRANSLATE_SHORTCUT.to_string(),
-                dictionary: DEFAULT_DICTIONARY_SHORTCUT.to_string(),
-            },
+            shortcuts: Shortcuts::default(),
             target_language: Language::Pt,
             packs: DictionaryPack::DEFAULT.to_vec(),
             data_sources: DataSourcePolicy::OpenOnly,
@@ -82,5 +119,34 @@ mod tests {
         assert!(json.contains("\"data_sources\":\"open_only\""));
         let back: Settings = serde_json::from_str(&json).unwrap();
         assert_eq!(back, s);
+    }
+
+    #[test]
+    fn missing_fields_fall_back_to_defaults() {
+        let s: Settings =
+            serde_json::from_str(r#"{"shortcuts":{"translate":"Alt+F1"},"autostart":false}"#)
+                .unwrap();
+        assert_eq!(s.shortcuts.translate, "Alt+F1");
+        assert_eq!(s.shortcuts.dictionary, DEFAULT_DICTIONARY_SHORTCUT);
+        assert!(!s.autostart);
+        assert_eq!(s.target_language, Language::Pt);
+    }
+
+    #[test]
+    fn save_and_load_round_trip() {
+        let dir = std::env::temp_dir().join(format!("dicionario-test-{}", std::process::id()));
+        let path = dir.join("sub").join(FILE_NAME);
+        let mut s = Settings::default();
+        s.shortcuts.translate = "Ctrl+Shift+F9".into();
+        s.autostart = false;
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), s);
+        fs::write(&path, "{ quebrado").unwrap();
+        assert_eq!(Settings::load(&path), Settings::default());
+        assert_eq!(
+            Settings::load(&dir.join("nao-existe.json")),
+            Settings::default()
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 }
