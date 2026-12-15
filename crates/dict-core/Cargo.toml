@@ -1,0 +1,9 @@
+[package]
+name = "dict-core"
+description = "Busca nos dicionários: idiomas, normalização de consultas e (fase 3) busca nos pacotes SQLite."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true

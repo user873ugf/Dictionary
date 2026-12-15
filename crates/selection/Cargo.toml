@@ -1,0 +1,8 @@
+[package]
+name = "selection"
+description = "Captura do texto selecionado em qualquer app, com um método por sistema (fase 1)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
