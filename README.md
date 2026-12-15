@@ -4,10 +4,11 @@ Dicionário (PT→PT, EN→EN, EN→PT) e tradutor 100% offline, que fica na ban
 do sistema e é chamado por atalho sobre o texto selecionado. Feito com Rust,
 Tauri 2 e Svelte 5 + TypeScript.
 
-> Estado atual: **fase 1 (app base)**. O app fica na bandeja, pode iniciar com o
+> Estado atual: **fase 2 (dados)**. O app fica na bandeja, pode iniciar com o
 > sistema e tem dois atalhos globais configuráveis. Ao apertar um deles, lê o
 > texto selecionado em qualquer programa e mostra num popup perto do cursor.
-> Tradução e verbetes chegam nas fases 2 a 5.
+> O `builder` já gera os pacotes `en.sqlite` e `pt.sqlite` a partir do
+> Wiktionary; a busca neles chega na fase 3 e a tradução nas fases 4 e 5.
 
 ## Uso
 
@@ -59,6 +60,41 @@ npm test                 # testes da interface (Vitest)
 npm run check            # checagem de tipos do Svelte/TS
 cargo run -p builder -- list   # lista os pacotes de dados previstos
 ```
+
+## Dados dos dicionários (fase 2)
+
+O `builder` baixa os dumps do Wiktionary já extraídos pelo
+[wiktextract](https://github.com/tatuylonen/wiktextract) no
+[kaikki.org](https://kaikki.org/) e gera um SQLite por idioma em `data/`
+(fora do Git). Use sempre `--release`: em modo debug a geração fica muitas
+vezes mais lenta.
+
+```sh
+cargo run -p builder --release -- build all       # baixa (se faltar) e gera en.sqlite e pt.sqlite
+cargo run -p builder --release -- build pt        # só um idioma
+cargo run -p builder --release -- validate all    # confere os pacotes com palavras conhecidas
+cargo test -p builder --release -- --ignored      # os mesmos testes, pelo cargo test
+```
+
+| Pacote | Download | Fonte |
+| --- | --- | --- |
+| `pt.sqlite` | ~38 MB | edição portuguesa inteira, filtrada para português |
+| `en.sqlite` | ~535 MB | arquivo só de inglês da edição inglesa |
+
+Os dumps ficam em `data/downloads/` e não são baixados de novo se o tamanho
+bater com o do servidor (`--force` baixa de novo). O kaikki avisa que o
+arquivo só de inglês vai ser removido; quando isso acontecer, o `builder`
+passa sozinho para o dump da edição inglesa inteira (~3,1 GB), mais lento
+de baixar e de filtrar. `--input <arquivo>` gera a partir de um JSONL local.
+
+O que entra em cada pacote: verbetes (palavra + classe gramatical, com
+etimologia), acepções, até 3 exemplos por acepção (frases de uso antes de
+citações), flexões apontando para o lema ("went" → "go", "fizeram" →
+"fazer"), pronúncias (IPA e URL do áudio no Wikimedia Commons), traduções
+para os outros idiomas do app, sinônimos e antônimos, e um índice FTS5 sobre
+definições e exemplos. Nomes próprios e símbolos ficam de fora. O esquema está
+documentado em `crates/dict-core/src/schema.rs`.
+
 
 ## Decisões padrão
 
