@@ -81,6 +81,9 @@ pub struct Settings {
     /// Guardar as consultas no histórico.
     pub save_history: bool,
     pub grammar: GrammarSettings,
+    /// Servidor MCP (Claude Desktop e outros assistentes): desligado,
+    /// somente leitura ou leitura e escrita.
+    pub mcp: mcp_core::Access,
 }
 
 impl Default for Shortcuts {
@@ -125,6 +128,7 @@ impl Default for Settings {
             autostart: true,
             save_history: true,
             grammar: GrammarSettings::default(),
+            mcp: mcp_core::Access::Off,
         }
     }
 }
@@ -172,6 +176,15 @@ mod tests {
         // Arquivos de versões anteriores ganham o atalho e as opções do corretor.
         assert_eq!(s.shortcuts.check, DEFAULT_CHECK_SHORTCUT);
         assert_eq!(s.grammar, GrammarSettings::default());
+        // O MCP começa desligado.
+        assert_eq!(s.mcp, mcp_core::Access::Off);
+    }
+
+    #[test]
+    fn mcp_access_round_trips() {
+        let s: Settings = serde_json::from_str(r#"{"mcp":"read_write"}"#).unwrap();
+        assert_eq!(s.mcp, mcp_core::Access::ReadWrite);
+        assert!(serde_json::to_string(&s).unwrap().contains(r#""mcp":"read_write""#));
     }
 
     #[test]

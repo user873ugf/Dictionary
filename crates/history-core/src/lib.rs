@@ -677,6 +677,82 @@ impl Store {
     }
 }
 
+impl Store {
+    /// Os erros do corretor agrupados por trecho e regra, os mais
+    /// frequentes primeiro, com a frase mais recente em que apareceram
+    /// (para o servidor MCP).
+    pub fn errors(&self, q: &ErrorQuery) -> Result<Vec<ErrorDetail>> {
+        let lang = q.lang.as_deref().map(|l| format!("{}%", escape_like(&l.to_lowercase())));
+        let mut stmt = self.conn.prepare(
+            "SELECT e.text, g.n, e.category, e.rule, e.message,
+                    (SELECT result FROM events r
+                     WHERE r.kind = 'correction' AND r.key = e.key
+                       AND COALESCE(r.rule, '') = COALESCE(e.rule, '')
+                       AND r.result IS NOT NULL
+                     ORDER BY r.id DESC LIMIT 1),
+                    e.lang, e.context, e.at
+             FROM (SELECT MAX(id) AS id, COUNT(*) AS n FROM events
+                   WHERE kind = 'correction' AND at >= ?1
+                     AND (?2 IS NULL OR COALESCE(category, 'other') = ?2)
+                     AND (?3 IS NULL OR LOWER(COALESCE(lang, '')) LIKE ?3 ESCAPE '\\')
+                   GROUP BY key, COALESCE(rule, '')) g
+             JOIN events e ON e.id = g.id
+             ORDER BY g.n DESC, g.id DESC LIMIT ?4",
+        )?;
+        let rows = stmt.query_map(
+            params![
+                q.since.unwrap_or(0) as i64,
+                q.category,
+                lang,
+                q.limit.max(1) as i64
+            ],
+            |r| {
+                Ok(ErrorDetail {
+                    text: r.get(0)?,
+                    count: r.get::<_, i64>(1)? as u64,
+                    category: r.get(2)?,
+                    rule: r.get(3)?,
+                    message: r.get(4)?,
+                    correction: r.get(5)?,
+                    lang: r.get(6)?,
+                    context: r.get(7)?,
+                    last_at: r.get::<_, i64>(8)? as u64,
+                })
+            },
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}
+
+/// Filtros de [`Store::errors`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ErrorQuery {
+    /// Só a partir daqui (ms).
+    pub since: Option<u64>,
+    /// spelling, grammar, punctuation...
+    pub category: Option<String>,
+    /// Prefixo do idioma ("pt", "en-US").
+    pub lang: Option<String>,
+    pub limit: usize,
+}
+
+/// Um erro do corretor, com quantas vezes apareceu.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ErrorDetail {
+    pub text: String,
+    pub count: u64,
+    pub category: Option<String>,
+    pub rule: Option<String>,
+    pub message: Option<String>,
+    /// A correção aceita mais recente, se houver.
+    pub correction: Option<String>,
+    pub lang: Option<String>,
+    /// A frase da ocorrência mais recente.
+    pub context: Option<String>,
+    /// Ocorrência mais recente (ms).
+    pub last_at: u64,
+}
+
 fn escape_like(s: &str) -> String {
     s.replace('\\', "\\\\")
         .replace('%', "\\%")

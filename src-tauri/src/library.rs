@@ -133,7 +133,7 @@ impl LibraryState {
         }
     }
 
-    fn with_store<T>(
+    pub(crate) fn with_store<T>(
         &self,
         f: impl FnOnce(&Store) -> history_core::Result<T>,
     ) -> Result<T, String> {
@@ -145,6 +145,14 @@ impl LibraryState {
     fn save_favorites(&self, list: &[Favorite]) -> Result<(), String> {
         save(&self.dir.join(FAVORITES_FILE), &list).map_err(|e| e.to_string())
     }
+}
+
+/// Roda `f` no banco do histórico (para o servidor MCP).
+pub fn with_store<T>(
+    app: &AppHandle,
+    f: impl FnOnce(&Store) -> history_core::Result<T>,
+) -> Result<T, String> {
+    app.state::<LibraryState>().with_store(f)
 }
 
 fn changed<R: Runtime>(app: &AppHandle<R>) {

@@ -10,6 +10,8 @@ mod dictionary;
 mod documents;
 mod grammar;
 mod library;
+mod mcp;
+mod mcp_decks;
 mod popup;
 mod settings;
 mod shortcuts;
@@ -151,6 +153,7 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<Report, Report> {
     if settings.shortcuts != old.shortcuts {
         shortcuts::apply(&app, &settings.shortcuts)?;
     }
+    let mcp_changed = settings.mcp != old.mcp;
     if let Err(e) = apply_autostart(&app, settings.autostart) {
         report.warnings.push(shortcuts::Issue {
             field: shortcuts::Action::Translate,
@@ -164,6 +167,12 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<Report, Report> {
         });
     }
     *state.current.lock().unwrap() = settings;
+    if mcp_changed && let Err(e) = mcp::apply(&app) {
+        report.warnings.push(shortcuts::Issue {
+            field: shortcuts::Action::Translate,
+            message: e,
+        });
+    }
     Ok(report)
 }
 
@@ -207,11 +216,20 @@ fn open_check(app: AppHandle, text: String) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // `Dicionario.exe --mcp`: aberto pelo Claude Desktop (ou outro cliente
+    // MCP) só para ligar o stdio ao app; não abre janela.
+    if mcp::is_proxy_invocation() {
+        mcp::run_proxy();
+        return;
+    }
     tauri::Builder::default()
         // Precisa ser o primeiro plugin: uma segunda cópia do app só traz a
         // janela da primeira para a frente.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            show_main(app, Page::Home);
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // A ponte MCP abre o app só para garantir que ele está na bandeja.
+            if !args.iter().any(|a| a == mcp_core::WAKE_ARG) {
+                show_main(app, Page::Home);
+            }
         }))
         .plugin(
             tauri_plugin_autostart::Builder::new()
@@ -249,6 +267,8 @@ pub fn run() {
             library::start_backfill(handle);
             grammar::init(handle, loaded.grammar.start_with_app);
             tray::create(handle)?;
+            app.manage(mcp::McpState::new(handle));
+            let _ = mcp::apply(handle);
             let shortcuts_ok = shortcuts::apply_at_startup(handle, &loaded.shortcuts);
 
             // Em modo dev o executável fica em target/debug; só sincroniza o
@@ -260,7 +280,8 @@ pub fn run() {
                 eprintln!("início automático: {e}");
             }
 
-            let from_autostart = std::env::args().any(|a| a == AUTOSTART_ARG);
+            let from_autostart = std::env::args()
+                .any(|a| a == AUTOSTART_ARG || a == mcp_core::WAKE_ARG);
             if !shortcuts_ok {
                 show_main(handle, Page::Settings);
             } else if !from_autostart {
@@ -321,6 +342,8 @@ pub fn run() {
             grammar::grammar_personal,
             grammar::grammar_set_word,
             grammar::grammar_set_rule,
+            mcp::mcp_status,
+            mcp::mcp_add_to_claude,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao iniciar o app")
@@ -328,6 +351,7 @@ pub fn run() {
             // Fecha o servidor do corretor (Java) junto com o app.
             if let RunEvent::Exit = event {
                 grammar::stop(app);
+                mcp::shutdown(app);
             }
         });
 }

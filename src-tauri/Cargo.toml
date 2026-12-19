@@ -30,3 +30,4 @@ grammar-core.workspace = true
 selection.workspace = true
 doc-text.workspace = true
 history-core.workspace = true
+mcp-core.workspace = true

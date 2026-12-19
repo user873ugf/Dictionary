@@ -979,6 +979,7 @@ dependencies = [
  "doc-text",
  "grammar-core",
  "history-core",
+ "mcp-core",
  "rustls",
  "selection",
  "serde",
@@ -2470,6 +2471,15 @@ dependencies = [
  "log",
  "tendril",
  "web_atoms",
+]
+
+[[package]]
+name = "mcp-core"
+version = "0.0.1"
+dependencies = [
+ "getrandom 0.3.4",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

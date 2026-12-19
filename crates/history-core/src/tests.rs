@@ -321,3 +321,57 @@ fn json_shapes_match_the_interface() {
     assert_eq!(q.limit, 10);
     assert_eq!(q.bucket_days, 1);
 }
+
+#[test]
+fn errors_are_grouped_with_their_latest_sentence() {
+    let s = Store::in_memory().unwrap();
+    let mut a = correction("concerteza", "spelling", "MORFOLOGIK", None);
+    a.context = Some("Vou concerteza.".into());
+    s.record(&a, DAY).unwrap();
+    let mut b = correction("concerteza", "spelling", "MORFOLOGIK", Some("com certeza"));
+    b.context = Some("Concerteza amanhã.".into());
+    s.record(&b, 2 * DAY).unwrap();
+    s.record(&correction("a nível de", "grammar", "A_NIVEL", None), 3 * DAY)
+        .unwrap();
+    let mut en = correction("there", "confused_words", "THEIR", None);
+    en.lang = Some("en-US".into());
+    s.record(&en, 4 * DAY).unwrap();
+
+    let all = s
+        .errors(&ErrorQuery {
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(all.len(), 3);
+    assert_eq!(all[0].text, "concerteza");
+    assert_eq!(all[0].count, 2);
+    assert_eq!(all[0].correction.as_deref(), Some("com certeza"));
+    assert_eq!(all[0].context.as_deref(), Some("Concerteza amanhã."));
+    assert_eq!(all[0].last_at, 2 * DAY);
+
+    let grammar = s
+        .errors(&ErrorQuery {
+            category: Some("grammar".into()),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(grammar.len(), 1);
+    let english = s
+        .errors(&ErrorQuery {
+            lang: Some("EN".into()),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(english[0].text, "there");
+    let recent = s
+        .errors(&ErrorQuery {
+            since: Some(3 * DAY),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(recent.len(), 2);
+}
