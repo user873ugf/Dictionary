@@ -234,6 +234,7 @@ pub fn run() {
 
             dictionary::start_loading(handle);
             translator::start_loading(handle);
+            library::start_backfill(handle);
             tray::create(handle)?;
             let shortcuts_ok = shortcuts::apply_at_startup(handle, &loaded.shortcuts);
 
@@ -288,6 +289,10 @@ pub fn run() {
             translator::translator_status,
             library::get_history,
             library::record_history,
+            library::record_translation,
+            library::commands::record_correction,
+            library::commands::set_correction_replacement,
+            library::get_stats,
             library::remove_history,
             library::clear_history,
             library::get_favorites,

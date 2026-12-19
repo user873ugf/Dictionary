@@ -43,8 +43,12 @@ Tauri 2 e Svelte 5 + TypeScript.
 - A pronúncia gravada vem do Wikimedia Commons: na primeira vez o áudio é baixado (precisa de
   internet) e fica no cache do app (`%LOCALAPPDATA%\io.github.user873ugf.dicionario\audio` no
   Windows); depois toca offline. Sem gravação, o app usa a voz do sistema.
-- Histórico e favoritos ficam em `history.json` e `favorites.json` na pasta de dados do app. O
-  histórico guarda as últimas 500 consultas e pode ser desligado em **Configurações**.
+- O histórico fica em `history.sqlite` na pasta de dados do app e guarda as buscas no dicionário, as
+  traduções e os erros apontados pelo corretor (o `history.json` antigo é importado na primeira vez).
+  Em **Histórico** dá para filtrar por tipo, e a subpágina **Estatísticas** mostra as palavras mais
+  buscadas, a classe gramatical delas, as traduções mais frequentes e os erros mais comuns por tipo,
+  com a evolução por dia ou semana. Limpar o histórico também zera as estatísticas. Pode ser
+  desligado em **Configurações**. Os favoritos ficam em `favorites.json`.
 - Fechar a janela só a esconde; o app continua na bandeja. Para sair, use o
   menu do ícone da bandeja.
 - No Windows a seleção é lida por UI Automation; se o programa não expuser a
@@ -65,6 +69,7 @@ crates/
   translate-core/       # tradutor: ct2rs (CTranslate2) + OPUS-MT, detecção de idioma, frases
   selection/            # captura do texto selecionado por sistema
   doc-text/             # texto de arquivos .txt, .docx e .pdf para a aba Traduzir
+  history-core/         # histórico unificado (SQLite) e estatísticas
 builder/                # CLI que gera os pacotes .sqlite (fase 2)
 data/                   # dumps e pacotes gerados (fora do Git)
 docs/                   # decisões e arquitetura

@@ -154,6 +154,46 @@ async fn with_loaded<T: Send + 'static>(
         .map_err(|e| e.to_string())?
 }
 
+/// Idioma, lema e classe gramatical de uma palavra, para o histórico e as
+/// Estatísticas. `None` se não há pacotes abertos (dá para tentar depois);
+/// sem verbete, um `WordInfo` vazio.
+pub async fn word_info(app: AppHandle, text: String) -> Option<history_core::WordInfo> {
+    with_library(app, move |lib, _| {
+        if lib.dictionaries().is_empty() {
+            return Ok(None);
+        }
+        let results = lib.lookup(&text).map_err(|e| e.to_string())?;
+        Ok(Some(pick_word_info(&results)))
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// O primeiro verbete completo; numa flexão ("went"), o lema e a classe dela.
+fn pick_word_info(results: &[LookupResult]) -> history_core::WordInfo {
+    for r in results {
+        let Some(entry) = r
+            .entries
+            .iter()
+            .find(|e| !e.is_form_of)
+            .or(r.entries.first())
+        else {
+            continue;
+        };
+        let (lemma, pos) = match r.inflections.first() {
+            Some(i) if entry.is_form_of => (i.lemma.clone(), i.pos.clone()),
+            _ => (entry.word.clone(), entry.pos.clone()),
+        };
+        return history_core::WordInfo {
+            lang: Some(r.language.code().to_string()),
+            lemma: Some(lemma),
+            pos: Some(pos),
+        };
+    }
+    history_core::WordInfo::default()
+}
+
 #[derive(Debug, Serialize)]
 pub struct LookupResponse {
     pub results: Vec<LookupResult>,

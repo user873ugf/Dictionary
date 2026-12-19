@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { dayLabel, groupByDay, libraryKey, sentenceWords, timeLabel } from "./format";
+import {
+  dayLabel,
+  errorCategoryLabel,
+  groupByDay,
+  historyKindLabel,
+  libraryKey,
+  originLabel,
+  percent,
+  periodStart,
+  recentSearches,
+  sentenceWords,
+  timeLabel,
+} from "./format";
 
 // 19/12/2026 (sábado), 15:30 no fuso local.
 const NOW = new Date(2026, 11, 19, 15, 30).getTime();
@@ -56,5 +68,35 @@ describe("sentenceWords", () => {
   });
   it("devolve vazio sem letras", () => {
     expect(sentenceWords("123 ...")).toEqual([]);
+  });
+});
+
+describe("recentSearches", () => {
+  it("tira correções e repetições entre tipos", () => {
+    const list = [
+      { text: "Go", kind: "translation" },
+      { text: "concerteza", kind: "correction" },
+      { text: "go", kind: "lookup" },
+      { text: "fazer", kind: "lookup" },
+      { text: "casa", kind: "lookup" },
+    ];
+    expect(recentSearches(list, 2).map((h) => h.text)).toEqual(["Go", "fazer"]);
+  });
+});
+
+describe("rótulos e períodos", () => {
+  it("traduz tipos, origens e categorias", () => {
+    expect(historyKindLabel("lookup")).toBe("Dicionário");
+    expect(originLabel("translate_tab")).toBe("Traduzir");
+    expect(errorCategoryLabel("confused_words")).toBe("Palavras confundidas");
+    expect(errorCategoryLabel(null)).toBe("Outros");
+  });
+
+  it("calcula porcentagens e o início do período", () => {
+    expect(percent(1, 3)).toBe("33%");
+    expect(percent(1, 0)).toBe("0%");
+    expect(periodStart(null, NOW)).toBeNull();
+    expect(periodStart(1, NOW)).toBe(new Date(2026, 11, 19).getTime());
+    expect(periodStart(7, NOW)).toBe(new Date(2026, 11, 13).getTime());
   });
 });

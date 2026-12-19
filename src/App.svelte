@@ -3,10 +3,11 @@
   // sobre, numa barra lateral. A busca continua montada ao trocar de página,
   // para não perder o resultado.
   import { listen } from "@tauri-apps/api/event";
-  import { getAppInfo, getSettings, isTauri, type AppInfo, type Page } from "./lib/api";
+  import { getAppInfo, getSettings, recordTranslation, isTauri, type AppInfo, type Page } from "./lib/api";
   import Settings from "./lib/components/Settings.svelte";
   import { formatShortcut } from "./lib/format";
   import { library } from "./lib/library.svelte";
+  import { onTranslation } from "./lib/activity";
   import AboutPage from "./lib/pages/AboutPage.svelte";
   import FavoritesPage from "./lib/pages/FavoritesPage.svelte";
   import HistoryPage from "./lib/pages/HistoryPage.svelte";
@@ -40,6 +41,8 @@
       return;
     }
     library.start();
+    // Traduções da aba Traduzir vão para o histórico unificado.
+    const unTranslation = onTranslation((a) => void recordTranslation(a));
     loadInfo();
     // Se um atalho não pôde ser registrado ao abrir, vai direto às configurações.
     getSettings().then((v) => {
@@ -50,6 +53,7 @@
     return () => {
       void unNavigate.then((f) => f());
       void unSearch.then((f) => f());
+      unTranslation();
     };
   });
 
