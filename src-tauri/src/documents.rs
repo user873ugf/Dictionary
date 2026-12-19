@@ -65,11 +65,21 @@ pub async fn read_document(request: Request<'_>) -> Result<Document, String> {
 
 /// "relatório.pdf" → "relatório (inglês).txt".
 fn output_name(source_name: &str, target_label: &str) -> String {
-    let stem = Path::new(source_name)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or("tradução");
+    // Feito à mão (e não com `Path::file_stem`): no Windows ":" no nome
+    // mudaria o resultado.
+    let base = source_name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(source_name);
+    let stem = match base.rsplit_once('.') {
+        Some((stem, _)) if !stem.is_empty() => stem,
+        _ => base,
+    };
+    let stem = if stem.trim().is_empty() {
+        "tradução"
+    } else {
+        stem
+    };
     let clean: String = stem
         .chars()
         .map(|c| {
