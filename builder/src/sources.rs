@@ -61,23 +61,25 @@ pub fn dump_path(downloads: &Path, lang: Language) -> PathBuf {
 }
 
 fn info_path(dump: &Path) -> PathBuf {
-    let mut p = dump.as_os_str().to_owned();
-    p.push(".source");
-    PathBuf::from(p)
+    with_suffix(dump, ".source")
 }
 
 /// Dump que já está no disco, se houver.
 pub fn existing(downloads: &Path, lang: Language) -> Option<Downloaded> {
-    let path = dump_path(downloads, lang);
+    existing_at(&dump_path(downloads, lang))
+}
+
+/// Arquivo baixado que já está em `path`, com a URL de onde veio.
+pub fn existing_at(path: &Path) -> Option<Downloaded> {
     if !path.is_file() {
         return None;
     }
-    let info = fs::read_to_string(info_path(&path)).unwrap_or_default();
+    let info = fs::read_to_string(info_path(path)).unwrap_or_default();
     let mut lines = info.lines();
     let url = lines.next().unwrap_or("desconhecida").to_string();
     let last_modified = lines.next().map(str::to_string).filter(|s| !s.is_empty());
     Some(Downloaded {
-        path,
+        path: path.to_path_buf(),
         url,
         last_modified,
     })
@@ -113,86 +115,116 @@ pub fn download_from(
     let path = dump_path(downloads, lang);
     let agent = agent();
     let mut last_err = None;
-
     for source in list {
-        let head = match agent.head(source.url).call() {
-            Ok(r) => r,
-            Err(ureq::Error::StatusCode(code)) if code == 404 || code == 410 => {
-                eprintln!(
-                    "  {} não existe mais (HTTP {code}); tentando a próxima fonte",
-                    source.url
-                );
-                last_err = Some(anyhow::anyhow!("HTTP {code} em {}", source.url));
-                continue;
+        match fetch_with(&agent, &path, source.url, Some(source.approx_mb), force)? {
+            Fetched::Done(d) => return Ok(d),
+            Fetched::Gone(e) => {
+                eprintln!("  {e}; tentando a próxima fonte");
+                last_err = Some(e);
             }
-            Err(e) => return Err(e).with_context(|| format!("falha ao consultar {}", source.url)),
-        };
-        let header = |name: &str| {
-            head.headers()
-                .get(name)
-                .and_then(|v| v.to_str().ok())
-                .map(str::to_string)
-        };
-        let remote_len: Option<u64> = header("content-length").and_then(|v| v.parse().ok());
-        let last_modified = header("last-modified");
-
-        let local_len = fs::metadata(&path).map(|m| m.len()).ok();
-        let same_source = existing(downloads, lang).is_some_and(|d| d.url == source.url);
-        if !force && same_source && local_len.is_some() && local_len == remote_len {
-            println!(
-                "  {} já baixado ({})",
-                path.display(),
-                human_bytes(local_len.unwrap_or(0))
-            );
-            return Ok(Downloaded {
-                path,
-                url: source.url.to_string(),
-                last_modified,
-            });
         }
-
-        println!(
-            "  baixando {} (~{} MB)\n  para {}",
-            source.url,
-            source.approx_mb,
-            path.display()
-        );
-        let resp = agent
-            .get(source.url)
-            .call()
-            .with_context(|| format!("falha ao baixar {}", source.url))?;
-        let part = path.with_extension("gz.part");
-        let mut out = BufWriter::new(
-            File::create(&part)
-                .with_context(|| format!("não consegui criar {}", part.display()))?,
-        );
-        let mut reader = resp.into_body().into_reader();
-        copy_with_progress(&mut reader, &mut out, remote_len)
-            .with_context(|| format!("download de {} interrompido", source.url))?;
-        out.flush()?;
-        drop(out);
-        let got = fs::metadata(&part)?.len();
-        if let Some(expected) = remote_len
-            && got != expected
-        {
-            bail!("download incompleto: {got} de {expected} bytes; rode de novo");
-        }
-        fs::rename(&part, &path)?;
-        fs::write(
-            info_path(&path),
-            format!(
-                "{}\n{}\n",
-                source.url,
-                last_modified.clone().unwrap_or_default()
-            ),
-        )?;
-        return Ok(Downloaded {
-            path,
-            url: source.url.to_string(),
-            last_modified,
-        });
     }
     Err(last_err.unwrap_or_else(|| anyhow::anyhow!("nenhuma fonte para {}", lang.code())))
+}
+
+/// Baixa `url` para `<downloads>/<file_name>`, com as mesmas regras de
+/// [`download`] (não baixa de novo se o tamanho bater).
+pub fn fetch(downloads: &Path, file_name: &str, url: &str, force: bool) -> Result<Downloaded> {
+    fs::create_dir_all(downloads)
+        .with_context(|| format!("não consegui criar {}", downloads.display()))?;
+    match fetch_with(&agent(), &downloads.join(file_name), url, None, force)? {
+        Fetched::Done(d) => Ok(d),
+        Fetched::Gone(e) => Err(e),
+    }
+}
+
+enum Fetched {
+    Done(Downloaded),
+    /// O servidor diz que o arquivo não existe (404/410).
+    Gone(anyhow::Error),
+}
+
+fn fetch_with(
+    agent: &ureq::Agent,
+    path: &Path,
+    url: &str,
+    approx_mb: Option<u32>,
+    force: bool,
+) -> Result<Fetched> {
+    let head = match agent.head(url).call() {
+        Ok(r) => r,
+        Err(ureq::Error::StatusCode(code)) if code == 404 || code == 410 => {
+            return Ok(Fetched::Gone(anyhow::anyhow!(
+                "{url} não existe mais (HTTP {code})"
+            )));
+        }
+        Err(e) => return Err(e).with_context(|| format!("falha ao consultar {url}")),
+    };
+    let header = |name: &str| {
+        head.headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string)
+    };
+    let remote_len: Option<u64> = header("content-length").and_then(|v| v.parse().ok());
+    let last_modified = header("last-modified");
+
+    let local_len = fs::metadata(path).map(|m| m.len()).ok();
+    let same_source = existing_at(path).is_some_and(|d| d.url == url);
+    if !force && same_source && local_len.is_some() && local_len == remote_len {
+        println!(
+            "  {} já baixado ({})",
+            path.display(),
+            human_bytes(local_len.unwrap_or(0))
+        );
+        return Ok(Fetched::Done(Downloaded {
+            path: path.to_path_buf(),
+            url: url.to_string(),
+            last_modified,
+        }));
+    }
+
+    let size = match (remote_len, approx_mb) {
+        (Some(n), _) => human_bytes(n),
+        (None, Some(mb)) => format!("~{mb} MB"),
+        (None, None) => "tamanho desconhecido".into(),
+    };
+    println!("  baixando {url} ({size})\n  para {}", path.display());
+    let resp = agent
+        .get(url)
+        .call()
+        .with_context(|| format!("falha ao baixar {url}"))?;
+    let part = with_suffix(path, ".part");
+    let mut out = BufWriter::new(
+        File::create(&part).with_context(|| format!("não consegui criar {}", part.display()))?,
+    );
+    let mut reader = resp.into_body().into_reader();
+    copy_with_progress(&mut reader, &mut out, remote_len)
+        .with_context(|| format!("download de {url} interrompido"))?;
+    out.flush()?;
+    drop(out);
+    let got = fs::metadata(&part)?.len();
+    if let Some(expected) = remote_len
+        && got != expected
+    {
+        bail!("download incompleto: {got} de {expected} bytes; rode de novo");
+    }
+    fs::rename(&part, path)?;
+    fs::write(
+        info_path(path),
+        format!("{url}\n{}\n", last_modified.clone().unwrap_or_default()),
+    )?;
+    Ok(Fetched::Done(Downloaded {
+        path: path.to_path_buf(),
+        url: url.to_string(),
+        last_modified,
+    }))
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut p = path.as_os_str().to_owned();
+    p.push(suffix);
+    PathBuf::from(p)
 }
 
 fn copy_with_progress(

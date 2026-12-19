@@ -1,9 +1,12 @@
 //! `builder`: gera os pacotes de dados do dicionário a partir dos dumps do
-//! Wiktionary extraídos pelo wiktextract (kaikki.org).
+//! Wiktionary extraídos pelo wiktextract (kaikki.org) e, para o pacote
+//! bilíngue, dos corpora paralelos do Tatoeba e do OPUS.
 //!
 //! O binário (`main.rs`) só lê os argumentos; a lógica fica aqui para os
 //! testes usarem.
 
+pub mod bilingual;
+pub mod corpus;
 pub mod kaikki;
 pub mod pack;
 pub mod sources;

@@ -6,10 +6,12 @@
 //! ```
 
 use anyhow::{Context, Result, bail};
+use builder::bilingual::{self, Corpus};
+use builder::corpus;
 use builder::pack::{self, SourceInfo};
 use builder::sources::{self, human_bytes};
 use builder::{default_data_dir, validate};
-use dict_core::{DictionaryPack, Language, Library, WordIndex};
+use dict_core::{Bilingual, DictionaryPack, Language, Library, WordIndex};
 use rusqlite::{Connection, OpenFlags};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -18,12 +20,13 @@ use std::time::Instant;
 fn usage() -> String {
     format!(
         "builder: gera os pacotes de dados do dicionário\n\n\
-         Uso: builder <comando> [en|pt|all] [opções]\n       \
+         Uso: builder <comando> [en|pt|en-pt|all] [opções]\n       \
          builder lookup|complete|search <texto>... [opções]\n\n\
          Comandos:\n  \
          list        lista os pacotes previstos para a v0.1\n  \
-         download    baixa os dumps do kaikki.org para <dados>/downloads\n  \
-         build       baixa (se faltar) e gera <dados>/<idioma>.sqlite\n  \
+         download    baixa os dumps (kaikki.org, Tatoeba, OPUS) para <dados>/downloads\n  \
+         build       baixa (se faltar) e gera <dados>/<idioma>.sqlite; en-pt gera o\n              \
+         bilíngue a partir de en.sqlite, pt.sqlite e dos corpora\n  \
          validate    confere um pacote gerado com palavras conhecidas\n  \
          lookup      consulta palavras nos pacotes gerados e mostra o tempo\n  \
          complete    autocompletar: palavras que começam com o texto\n  \
@@ -32,7 +35,8 @@ fn usage() -> String {
          Opções:\n  \
          --data-dir <pasta>   pasta dos dados (padrão: {})\n  \
          --input <arquivo>    gera a partir deste JSONL (.jsonl ou .jsonl.gz) sem baixar\n  \
-         --force              baixa de novo mesmo se o dump já existir",
+         --force              baixa de novo mesmo se o dump já existir\n  \
+         --no-opus            en-pt só com o Tatoeba (sem baixar o OpenSubtitles do OPUS)",
         default_data_dir().display()
     )
 }
@@ -42,7 +46,10 @@ struct Args {
     /// Textos de `lookup`, `complete` e `search`.
     words: Vec<String>,
     langs: Vec<Language>,
+    /// Inclui o pacote bilíngue `en-pt`.
+    bilingual: bool,
     data_dir: PathBuf,
+    no_opus: bool,
     input: Option<PathBuf>,
     force: bool,
 }
@@ -54,6 +61,8 @@ fn parse_args() -> Result<Args> {
     let mut data_dir = default_data_dir();
     let mut input = None;
     let mut force = false;
+    let mut no_opus = false;
+    let mut bilingual = None;
     let mut words = Vec::new();
     let takes_words = matches!(command.as_str(), "lookup" | "complete" | "search");
     while let Some(a) = it.next() {
@@ -65,16 +74,28 @@ fn parse_args() -> Result<Args> {
                 ))
             }
             "--force" => force = true,
+            "--no-opus" => no_opus = true,
             _ if takes_words => words.push(a),
-            "all" => langs = Some(Language::ALL.to_vec()),
+            "all" => {
+                langs = Some(Language::ALL.to_vec());
+                bilingual = Some(true);
+            }
+            "en-pt" => {
+                langs = Some(Vec::new());
+                bilingual = Some(true);
+            }
             other => match Language::from_code(other) {
-                Some(l) => langs = Some(vec![l]),
+                Some(l) => {
+                    langs = Some(vec![l]);
+                    bilingual = Some(false);
+                }
                 None => bail!("argumento desconhecido: {other}"),
             },
         }
     }
     let langs = langs.unwrap_or_else(|| Language::ALL.to_vec());
-    if input.is_some() && langs.len() != 1 {
+    let bilingual = bilingual.unwrap_or(true);
+    if input.is_some() && (langs.len() != 1 || bilingual) {
         bail!("--input precisa de um idioma só (en ou pt)");
     }
     if takes_words && words.is_empty() {
@@ -84,9 +105,11 @@ fn parse_args() -> Result<Args> {
         command,
         words,
         langs,
+        bilingual,
         data_dir,
         input,
         force,
+        no_opus,
     })
 }
 
@@ -158,19 +181,76 @@ fn build(args: &Args, lang: Language) -> Result<bool> {
     validate_pack(&out, lang, args.input.is_none())
 }
 
-fn validate_pack(path: &Path, lang: Language, full: bool) -> Result<bool> {
+fn bilingual_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(DictionaryPack::bilingual(Language::En, Language::Pt).file_name())
+}
+
+/// Baixa os corpora que faltam e devolve a lista na ordem de leitura.
+fn download_corpora(args: &Args) -> Result<Vec<Corpus>> {
+    let downloads = args.data_dir.join("downloads");
+    println!("  Tatoeba:");
+    let (tatoeba, _) = corpus::download_tatoeba(&downloads, args.force)?;
+    let mut list = vec![Corpus::Tatoeba(tatoeba)];
+    if !args.no_opus {
+        println!("  OPUS (OpenSubtitles en-pt):");
+        let opus = corpus::download_opus(&downloads, args.force)?;
+        list.push(Corpus::Moses {
+            name: "OpenSubtitles".into(),
+            zip: opus.path,
+        });
+    }
+    Ok(list)
+}
+
+fn build_bilingual(args: &Args) -> Result<bool> {
+    let start = Instant::now();
+    println!("== Inglês → Português (en-pt) ==");
+    let en = pack_path(&args.data_dir, Language::En);
+    if !en.is_file() {
+        bail!(
+            "{} não existe; gere antes com `cargo run -p builder --release -- build en`",
+            en.display()
+        );
+    }
+    let pt = Some(pack_path(&args.data_dir, Language::Pt)).filter(|p| p.is_file());
+    if pt.is_none() {
+        println!(
+            "  aviso: sem pt.sqlite, faltam as traduções da edição portuguesa e as flexões portuguesas"
+        );
+    }
+    let corpora = download_corpora(args)?;
+    let out = bilingual_path(&args.data_dir);
+    println!("  gerando {}...", out.display());
+    let s = bilingual::build(&bilingual::Inputs { en, pt, corpora }, &out)?;
+    let size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
+    println!(
+        "  pronto: {} verbetes, {} traduções ({} da edição portuguesa, {} vistas nos corpora), {} exemplos, {} flexões",
+        s.entries, s.translations, s.reverse_translations, s.attested, s.examples, s.forms
+    );
+    println!(
+        "  {} com {} em {:.0} s",
+        out.display(),
+        human_bytes(size),
+        start.elapsed().as_secs_f64()
+    );
+    validate_bilingual(&out, !args.no_opus)
+}
+
+fn validate_bilingual(path: &Path, full: bool) -> Result<bool> {
     if !path.is_file() {
         bail!(
-            "{} não existe; gere com `cargo run -p builder --release -- build {}`",
-            path.display(),
-            lang.code()
+            "{} não existe; gere com `cargo run -p builder --release -- build en-pt`",
+            path.display()
         );
     }
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let results = validate::run(&conn, lang, full)?;
+    print_outcomes(path, &bilingual::validate(&conn, full)?)
+}
+
+fn print_outcomes(path: &Path, results: &[validate::Outcome]) -> Result<bool> {
     let failed = results.iter().filter(|r| !r.ok).count();
     println!("  validação de {}:", path.display());
-    for r in &results {
+    for r in results {
         println!(
             "    [{}] {}",
             if r.ok { "ok" } else { "FALHOU" },
@@ -183,6 +263,18 @@ fn validate_pack(path: &Path, lang: Language, full: bool) -> Result<bool> {
         println!("  {failed} de {} checagens falharam", results.len());
     }
     Ok(failed == 0)
+}
+
+fn validate_pack(path: &Path, lang: Language, full: bool) -> Result<bool> {
+    if !path.is_file() {
+        bail!(
+            "{} não existe; gere com `cargo run -p builder --release -- build {}`",
+            path.display(),
+            lang.code()
+        );
+    }
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    print_outcomes(path, &validate::run(&conn, lang, full)?)
 }
 
 /// Abre os pacotes de `data/` para os comandos de busca.
@@ -218,6 +310,15 @@ fn ms(t: Instant) -> String {
 /// `lookup`, `complete` e `search`: mostram o resultado resumido e o tempo.
 fn search(args: &Args) -> Result<bool> {
     let lib = open_library(args)?;
+    let bi = if args.command == "lookup" {
+        let (mut found, errors) = Bilingual::open_dirs(std::slice::from_ref(&args.data_dir));
+        for (path, e) in errors {
+            eprintln!("  {}: {e}", path.display());
+        }
+        found.pop()
+    } else {
+        None
+    };
     let mut ok = true;
     for word in &args.words {
         println!();
@@ -241,6 +342,30 @@ fn search(args: &Args) -> Result<bool> {
                 }
             }
             _ => {
+                if let Some(b) = &bi {
+                    let t = Instant::now();
+                    let r = b.lookup(word)?;
+                    println!("\"{word}\" em en-pt → {}", ms(t));
+                    for e in &r.entries {
+                        let list: Vec<String> = e
+                            .translations
+                            .iter()
+                            .take(8)
+                            .map(|t| format!("{} ({})", t.word, t.freq))
+                            .collect();
+                        println!("  [en-pt] {} ({}): {}", e.word, e.pos, list.join(", "));
+                        for t in e.translations.iter().take(3) {
+                            if let Some(x) = t.examples.first() {
+                                println!(
+                                    "      {} → {}",
+                                    x.text,
+                                    x.translation.as_deref().unwrap_or("")
+                                );
+                            }
+                        }
+                    }
+                }
+                let t = Instant::now();
                 let results = lib.lookup(word)?;
                 println!("\"{word}\" → {}", ms(t));
                 ok &= results.iter().any(|r| !r.is_empty());
@@ -293,6 +418,10 @@ fn run(args: &Args) -> Result<bool> {
                 println!("== {} ({}) ==", lang.name_pt(), lang.code());
                 sources::download(&args.data_dir.join("downloads"), lang, args.force)?;
             }
+            if args.bilingual {
+                println!("== Corpora paralelos (en-pt) ==");
+                download_corpora(args)?;
+            }
             Ok(true)
         }
         "build" => {
@@ -300,12 +429,18 @@ fn run(args: &Args) -> Result<bool> {
             for &lang in &args.langs {
                 ok &= build(args, lang)?;
             }
+            if args.bilingual {
+                ok &= build_bilingual(args)?;
+            }
             Ok(ok)
         }
         "validate" => {
             let mut ok = true;
             for &lang in &args.langs {
                 ok &= validate_pack(&pack_path(&args.data_dir, lang), lang, true)?;
+            }
+            if args.bilingual {
+                ok &= validate_bilingual(&bilingual_path(&args.data_dir), true)?;
             }
             Ok(ok)
         }

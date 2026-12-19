@@ -4,12 +4,16 @@ Dicionário (PT→PT, EN→EN, EN→PT) e tradutor 100% offline, que fica na ban
 do sistema e é chamado por atalho sobre o texto selecionado. Feito com Rust,
 Tauri 2 e Svelte 5 + TypeScript.
 
-> Estado atual: **fase 3 (busca)**. O app fica na bandeja, pode iniciar com o
-> sistema e tem dois atalhos globais configuráveis. Ao apertar um deles, lê o
-> texto selecionado em qualquer programa e, se for uma palavra ou expressão
-> curta, mostra o verbete num popup perto do cursor ("went" abre "go",
-> "fizeram" abre "fazer"). O `builder` gera os pacotes `en.sqlite` e
-> `pt.sqlite` a partir do Wiktionary; a tradução chega nas fases 4 e 5.
+> Estado atual: **fase 4 (dicionário inglês→português)**. O app fica na
+> bandeja, pode iniciar com o sistema e tem dois atalhos globais
+> configuráveis. Ao apertar um deles, lê o texto selecionado em qualquer
+> programa e, se for uma palavra ou expressão curta, mostra o verbete num
+> popup perto do cursor ("went" abre "go", "fizeram" abre "fazer"). No
+> atalho de tradução, uma palavra inglesa abre o verbete bilíngue no estilo
+> do DeepL ("anything" → pronome: nada, qualquer coisa, algo, com frases de
+> exemplo). O `builder` gera `en.sqlite` e `pt.sqlite` a partir do
+> Wiktionary e `en-pt.sqlite` a partir deles e dos corpora do Tatoeba e do
+> OPUS; a tradução de frases chega na fase 5.
 
 ## Uso
 
@@ -71,7 +75,7 @@ O `builder` baixa os dumps do Wiktionary já extraídos pelo
 vezes mais lenta.
 
 ```sh
-cargo run -p builder --release -- build all       # baixa (se faltar) e gera en.sqlite e pt.sqlite
+cargo run -p builder --release -- build all       # baixa (se faltar) e gera en.sqlite, pt.sqlite e en-pt.sqlite
 cargo run -p builder --release -- build pt        # só um idioma
 cargo run -p builder --release -- validate all    # confere os pacotes com palavras conhecidas
 cargo test -p builder --release -- --ignored      # os mesmos testes, pelo cargo test
@@ -97,6 +101,31 @@ definições e exemplos. Nomes próprios e símbolos ficam de fora. O esquema es
 documentado em `crates/dict-core/src/schema.rs`.
 
 
+## Dicionário inglês→português (fase 4)
+
+`en-pt.sqlite` junta as traduções do Wiktionary (as tabelas de tradução da
+edição inglesa e, no sentido inverso, as traduções para o inglês da edição
+portuguesa) e as ordena pela frequência com que palavra e tradução aparecem
+juntas em frases traduzidas. As mesmas frases viram os exemplos. Precisa do
+`en.sqlite` e do `pt.sqlite` já gerados.
+
+```sh
+cargo run -p builder --release -- build en-pt               # baixa os corpora (se faltar) e gera en-pt.sqlite
+cargo run -p builder --release -- build en-pt --no-opus     # só com o Tatoeba: download pequeno, ordem menos confiável
+cargo run -p builder --release -- lookup anything went      # mostra as traduções com a frequência e um exemplo
+cargo run -p builder --release -- validate en-pt
+```
+
+| Corpus | Download | Para quê |
+| --- | --- | --- |
+| [Tatoeba](https://tatoeba.org/) (frases em inglês e português e os vínculos entre elas) | algumas dezenas de MB | exemplos curtos e revisados, usados primeiro |
+| [OPUS](https://opus.nlpl.eu/) OpenSubtitles v2018 en-pt | grande (o tamanho aparece ao baixar) | frequência das traduções no uso do dia a dia e mais exemplos |
+
+Uma palavra conta pelas flexões nos dois lados ("went" conta para "go",
+"foi" para "ir"). As traduções que nunca aparecem nos corpora ficam no fim,
+na ordem do Wiktionary. Licenças: Wiktionary CC BY-SA 4.0, Tatoeba CC BY
+2.0 FR, OpenSubtitles conforme o OPUS.
+
 ## Busca (fase 3)
 
 O `dict-core` consulta os pacotes: verbete exato, flexão para o lema pela
@@ -109,7 +138,7 @@ O índice de palavras é gerado na primeira abertura de cada pacote (alguns
 segundos para o inglês) e gravado ao lado dele (`en.words.fst`,
 `en.folded.fst`); o `builder build` já o gera junto.
 
-O app procura os pacotes, nesta ordem, em `DICIONARIO_DATA_DIR` (se
+O app procura os pacotes (`en.sqlite`, `pt.sqlite`, `en-pt.sqlite`), nesta ordem, em `DICIONARIO_DATA_DIR` (se
 definida), na pasta de dados do app (`%APPDATA%\io.github.user873ugf.dicionario`
 no Windows) e, no `npm run tauri dev`, na pasta `data/` do repositório.
 

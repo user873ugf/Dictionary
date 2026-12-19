@@ -8,7 +8,11 @@
 //!   exato, flexão para lema ("went" → "go"), autocompletar e correção de
 //!   erros de digitação pelo índice [`WordIndex`] (`fst`) e busca de texto
 //!   completo nas definições (FTS5).
+//! - [`Bilingual`]: o dicionário bilíngue (`en-pt.sqlite`, fase 4), com as
+//!   traduções por classe gramatical, as mais frequentes primeiro, e
+//!   exemplos bilíngues.
 
+mod bilingual;
 mod dictionary;
 mod fold;
 pub mod index;
@@ -17,11 +21,15 @@ pub mod model;
 mod query;
 pub mod schema;
 
+pub use bilingual::Bilingual;
 pub use dictionary::{Dictionary, Library, PackError};
 pub use fold::{edit_distance, fold};
 pub use index::{Suggestion, WordIndex};
 pub use language::{DictionaryPack, Language};
-pub use model::{Completion, Entry, Inflection, LookupResult, Match, TextHit};
+pub use model::{
+    BilingualEntry, BilingualResult, Completion, Entry, Inflection, LookupResult, Match, TextHit,
+    WordTranslation,
+};
 pub use query::{QueryKind, classify, normalize};
 pub use schema::lookup_key;
 

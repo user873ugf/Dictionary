@@ -178,6 +178,7 @@ export interface LookupResult {
 
 export interface DictionaryStatus {
   packs: { language: Language; path: string; words: number }[];
+  bilingual: { source: Language; target: Language; path: string; entries: number }[];
   errors: string[];
   searched: string[];
   load_ms: number;
@@ -217,4 +218,46 @@ export function searchDefinitions(
 
 export function dictionaryStatus(): Promise<DictionaryStatus> {
   return invoke<DictionaryStatus>("dictionary_status");
+}
+
+// ---- Dicionário bilíngue (fase 4). Espelha `BilingualResult` do dict-core. ----
+
+export interface WordTranslation {
+  word: string;
+  /** Acepção da palavra de origem ("any thing of any kind"). */
+  sense: string | null;
+  tags: string[];
+  /** Pares de frases dos corpora em que as duas palavras aparecem juntas. */
+  freq: number;
+  /** `text` no idioma de origem, `translation` no de destino. */
+  examples: Example[];
+}
+
+export interface BilingualEntry {
+  id: number;
+  word: string;
+  pos: string;
+  pos_title: string | null;
+  match: "exact" | "inflection";
+  freq: number;
+  translations: WordTranslation[];
+}
+
+export interface BilingualResult {
+  source: Language;
+  target: Language;
+  query: string;
+  entries: BilingualEntry[];
+  inflections: Inflection[];
+  elapsed_us: number;
+}
+
+export interface TranslateWordResponse {
+  results: BilingualResult[];
+  status: DictionaryStatus;
+  elapsed_us: number;
+}
+
+export function translateWord(text: string): Promise<TranslateWordResponse> {
+  return invoke<TranslateWordResponse>("translate_word", { text });
 }

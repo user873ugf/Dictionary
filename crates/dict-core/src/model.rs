@@ -123,3 +123,51 @@ pub struct Completion {
     pub word: String,
     pub language: Language,
 }
+
+/// Uma tradução no dicionário bilíngue: "anything" (pronome) → "nada".
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WordTranslation {
+    pub word: String,
+    /// Acepção da palavra de origem a que a tradução se refere, como o
+    /// Wiktionary escreve ("any thing of any kind").
+    pub sense: Option<String>,
+    pub tags: Vec<String>,
+    /// Pares de frases dos corpora em que as duas palavras aparecem juntas.
+    pub freq: u32,
+    /// Frases de exemplo: `text` no idioma de origem, `translation` no outro.
+    pub examples: Vec<Example>,
+}
+
+/// Uma palavra + classe gramatical no dicionário bilíngue.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BilingualEntry {
+    pub id: i64,
+    pub word: String,
+    pub pos: String,
+    pub pos_title: Option<String>,
+    #[serde(rename = "match")]
+    pub matched: Match,
+    pub freq: u32,
+    /// Já na ordem de exibição: as mais frequentes primeiro.
+    pub translations: Vec<WordTranslation>,
+}
+
+/// Resultado de uma consulta num pacote bilíngue (`en-pt.sqlite`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BilingualResult {
+    pub source: Language,
+    pub target: Language,
+    /// O texto consultado, já normalizado.
+    pub query: String,
+    /// Classes mais frequentes primeiro; verbetes exatos antes dos lemas
+    /// achados por flexão.
+    pub entries: Vec<BilingualEntry>,
+    pub inflections: Vec<Inflection>,
+    pub elapsed_us: u64,
+}
+
+impl BilingualResult {
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
