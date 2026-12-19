@@ -55,7 +55,9 @@ fn card_schema() -> Value {
             "frente": {"type": "string", "description": "Frente do cartão (pergunta, palavra ou frase com o erro)."},
             "verso": {"type": "string", "description": "Verso do cartão (resposta, tradução, regra e correção)."},
             "exemplo": {"type": "string", "description": "Frase de exemplo, opcional."},
-            "tags": {"type": "array", "items": {"type": "string"}, "description": "Etiquetas para o Anki, sem espaços."}
+            "tags": {"type": "array", "items": {"type": "string"}, "description": "Etiquetas para o Anki, sem espaços."},
+            "idioma": {"type": "string", "description": "Idioma da frente: \"pt\" ou \"en\". Vira etiqueta no Anki."},
+            "classe": {"type": "string", "description": "Classe gramatical (verb, noun...), se for uma palavra."}
         },
         "required": ["frente", "verso"],
         "additionalProperties": false
