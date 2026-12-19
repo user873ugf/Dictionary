@@ -307,17 +307,31 @@ export function translatorStatus(): Promise<TranslatorStatus> {
   return invoke<TranslatorStatus>("translator_status");
 }
 
-// ---- Histórico, favoritos e pronúncia (fase 6). Espelha `src-tauri/src/library.rs`. ----
+// ---- Histórico, estatísticas e favoritos. Espelha `src-tauri/src/library.rs`
+// e `crates/history-core`. ----
 
 export type ItemKind = "word" | "sentence";
-export type Origin = "popup" | "main";
+/** Tipo de evento do histórico. */
+export type HistoryKind = "lookup" | "translation" | "correction";
+export type Origin = "popup" | "main" | "translate_tab" | "file" | "checker";
 
+/** Um texto do histórico: a ocorrência mais recente e quantas vezes apareceu. */
 export interface HistoryItem {
-  text: string;
-  kind: ItemKind;
+  id: number;
+  kind: HistoryKind;
   origin: Origin;
+  text: string;
+  is_word: boolean;
   /** Milissegundos desde 1970. */
   at: number;
+  count: number;
+  lang: string | null;
+  target_lang: string | null;
+  /** Tradução, ou correção aceita. */
+  result: string | null;
+  lemma: string | null;
+  pos: string | null;
+  category: string | null;
 }
 
 export interface Favorite {
@@ -326,21 +340,125 @@ export interface Favorite {
   added: number;
 }
 
-export function getHistory(): Promise<HistoryItem[]> {
-  return invoke<HistoryItem[]>("get_history");
+export function getHistory(
+  kind: HistoryKind | null = null,
+  filter: string | null = null,
+): Promise<HistoryItem[]> {
+  return invoke<HistoryItem[]>("get_history", { kind, filter });
 }
 
-/** Guarda a consulta (o Rust ignora se o histórico estiver desligado). */
-export function recordHistory(text: string, origin: Origin): Promise<void> {
-  return invoke("record_history", { text, origin });
+/**
+ * Guarda uma consulta do popup ou da busca (o Rust ignora se o histórico
+ * estiver desligado). `kind`: "lookup" na aba Dicionário, "translation" na
+ * aba Tradução; frases contam sempre como tradução.
+ */
+export function recordHistory(
+  text: string,
+  origin: Origin,
+  kind: HistoryKind = "lookup",
+): Promise<number | null> {
+  return invoke("record_history", { text, origin, kind });
 }
 
-export function removeHistory(text: string): Promise<void> {
-  return invoke("remove_history", { text });
+export interface NewTranslation {
+  text: string;
+  result: string | null;
+  source: string | null;
+  target: string | null;
+  origin: Origin;
 }
 
-export function clearHistory(): Promise<void> {
-  return invoke("clear_history");
+/** Tradução da aba Traduzir (texto ou arquivo). */
+export function recordTranslation(translation: NewTranslation): Promise<number | null> {
+  return invoke("record_translation", { translation });
+}
+
+export type ErrorCategory =
+  | "spelling"
+  | "grammar"
+  | "punctuation"
+  | "typography"
+  | "confused_words"
+  | "style"
+  | "other";
+
+export interface NewCorrection {
+  /** "pt-BR", "en-US"... */
+  language: string;
+  category: ErrorCategory | string;
+  rule_id: string;
+  /** Descrição da regra. */
+  rule: string;
+  /** Trecho marcado. */
+  error: string;
+  /** Frase em que o erro apareceu. */
+  context: string;
+  replacement: string | null;
+  origin: Origin;
+}
+
+/** Erro do corretor. Resolve com o id da linha (`null` se o histórico estiver desligado). */
+export function recordCorrection(correction: NewCorrection): Promise<number | null> {
+  return invoke("record_correction", { correction });
+}
+
+/** Marca a sugestão aceita num erro já gravado (`null` desfaz). */
+export function setCorrectionReplacement(id: number, replacement: string | null): Promise<void> {
+  return invoke("set_correction_replacement", { id, replacement });
+}
+
+/** Tira um texto do histórico (de um tipo, ou de todos com `null`). */
+export function removeHistory(text: string, kind: HistoryKind | null = null): Promise<void> {
+  return invoke("remove_history", { text, kind });
+}
+
+/** Apaga o histórico de um tipo, ou tudo com `null` (as estatísticas vão junto). */
+export function clearHistory(kind: HistoryKind | null = null): Promise<void> {
+  return invoke("clear_history", { kind });
+}
+
+export interface StatsQuery {
+  since: number | null;
+  /** Minutos a somar ao UTC para ter a hora local (UTC-3 = -180). */
+  tz_offset_min: number;
+  limit: number;
+  /** 1 = tendência por dia, 7 = por semana. */
+  bucket_days: number;
+}
+
+export interface Stats {
+  totals: {
+    lookups: number;
+    translations: number;
+    corrections: number;
+    distinct_words: number;
+    accepted_corrections: number;
+  };
+  top_words: { text: string; count: number; lemma: string | null; pos: string | null; lang: string | null }[];
+  top_translations: {
+    text: string;
+    count: number;
+    is_word: boolean;
+    result: string | null;
+    lang: string | null;
+    target_lang: string | null;
+  }[];
+  parts_of_speech: { label: string; count: number }[];
+  error_categories: { label: string; count: number }[];
+  top_errors: {
+    text: string;
+    count: number;
+    category: string | null;
+    rule: string | null;
+    message: string | null;
+    correction: string | null;
+  }[];
+  error_trend: { start: number; category: string; count: number }[];
+  first_at: number | null;
+}
+
+export function getStats(query: StatsQuery): Promise<Stats> {
+  return invoke<Stats>("get_stats", { query });
 }
 
 export function getFavorites(): Promise<Favorite[]> {
