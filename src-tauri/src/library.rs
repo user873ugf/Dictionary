@@ -151,6 +151,14 @@ impl LibraryState {
     }
 }
 
+/// Roda `f` no banco do histórico (para o servidor MCP).
+pub fn with_store<T>(
+    app: &AppHandle,
+    f: impl FnOnce(&Store) -> history_core::Result<T>,
+) -> Result<T, String> {
+    app.state::<LibraryState>().with_store(f)
+}
+
 fn changed<R: Runtime>(app: &AppHandle<R>) {
     let _ = app.emit(CHANGED_EVENT, ());
 }

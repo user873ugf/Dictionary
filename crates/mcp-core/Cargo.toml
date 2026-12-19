@@ -1,0 +1,12 @@
+[package]
+name = "mcp-core"
+description = "Servidor MCP (Model Context Protocol) do app: protocolo JSON-RPC, catálogo de ferramentas e a ponte entre o stdio do cliente e o app aberto."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+getrandom = "0.3"
