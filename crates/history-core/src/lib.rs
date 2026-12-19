@@ -677,6 +677,115 @@ impl Store {
     }
 }
 
+/// O que a exportação para flashcards quer do histórico.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportFilter {
+    pub kind: Kind,
+    /// Só eventos a partir daqui (ms).
+    pub since: Option<u64>,
+    /// Só eventos antes daqui (ms).
+    pub until: Option<u64>,
+    /// Ocorrências mínimas no período.
+    pub min_count: u64,
+    pub limit: usize,
+}
+
+/// Um texto do histórico agrupado para a exportação: a ocorrência mais
+/// recente no período, quantas vezes apareceu e o resultado mais recente.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ExportItem {
+    pub kind: Kind,
+    pub text: String,
+    pub count: u64,
+    pub is_word: bool,
+    /// Milissegundos desde 1970 (UTC) da ocorrência mais recente.
+    pub at: u64,
+    pub lang: Option<String>,
+    pub target_lang: Option<String>,
+    /// Tradução ou correção aceita mais recente (de qualquer época).
+    pub result: Option<String>,
+    pub lemma: Option<String>,
+    pub pos: Option<String>,
+    pub category: Option<String>,
+    pub rule: Option<String>,
+    pub message: Option<String>,
+    pub context: Option<String>,
+}
+
+impl Store {
+    /// Textos de um tipo para virar flashcards: os mais frequentes primeiro.
+    /// Correções agrupam por texto e regra, como em [`Stats::top_errors`].
+    pub fn export_items(&self, f: &ExportFilter) -> Result<Vec<ExportItem>> {
+        let group = if f.kind == Kind::Correction {
+            "key, COALESCE(rule, '')"
+        } else {
+            "key"
+        };
+        let sql = format!(
+            "SELECT e.kind, e.text, g.n, e.is_word, e.at, e.lang, e.target_lang,
+                    (SELECT result FROM events r
+                     WHERE r.kind = e.kind AND r.key = e.key
+                       AND COALESCE(r.rule, '') = COALESCE(e.rule, '')
+                       AND r.result IS NOT NULL
+                     ORDER BY r.id DESC LIMIT 1),
+                    e.lemma, NULLIF(e.pos, ''), e.category, e.rule, e.message, e.context
+             FROM (SELECT MAX(id) AS id, COUNT(*) AS n FROM events
+                   WHERE kind = ?1 AND at >= ?2 AND at < ?3
+                   GROUP BY {group}) g
+             JOIN events e ON e.id = g.id
+             WHERE g.n >= ?4
+             ORDER BY g.n DESC, g.id DESC LIMIT ?5"
+        );
+        let rows = self
+            .conn
+            .prepare(&sql)?
+            .query_map(
+                params![
+                    f.kind.as_str(),
+                    f.since.unwrap_or(0) as i64,
+                    f.until.map_or(i64::MAX, |u| u as i64),
+                    f.min_count.max(1) as i64,
+                    f.limit as i64,
+                ],
+                |r| {
+                    let kind: String = r.get(0)?;
+                    Ok(ExportItem {
+                        kind: Kind::parse(&kind).unwrap_or(Kind::Lookup),
+                        text: r.get(1)?,
+                        count: r.get::<_, i64>(2)? as u64,
+                        is_word: r.get(3)?,
+                        at: r.get::<_, i64>(4)? as u64,
+                        lang: r.get(5)?,
+                        target_lang: r.get(6)?,
+                        result: r.get(7)?,
+                        lemma: r.get(8)?,
+                        pos: r.get(9)?,
+                        category: r.get(10)?,
+                        rule: r.get(11)?,
+                        message: r.get(12)?,
+                        context: r.get(13)?,
+                    })
+                },
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    /// A tradução mais recente guardada para um texto (para os favoritos).
+    pub fn latest_translation(&self, text: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT result FROM events
+                 WHERE kind = 'translation' AND key = ?1 AND result IS NOT NULL
+                 ORDER BY id DESC LIMIT 1",
+                [key(text)],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+}
+
 fn escape_like(s: &str) -> String {
     s.replace('\\', "\\\\")
         .replace('%', "\\%")

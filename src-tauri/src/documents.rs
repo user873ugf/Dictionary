@@ -94,7 +94,7 @@ fn output_name(source_name: &str, target_label: &str) -> String {
 }
 
 /// Um caminho livre em `dir`: "x.txt", "x (2).txt", "x (3).txt"...
-fn free_path(dir: &Path, name: &str) -> PathBuf {
+pub(crate) fn free_path(dir: &Path, name: &str) -> PathBuf {
     let first = dir.join(name);
     if !first.exists() {
         return first;

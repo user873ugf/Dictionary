@@ -3,6 +3,7 @@
   // traduções mais frequentes e os erros do corretor (por tipo, os mais
   // comuns e a evolução no tempo).
   import { getStats, type Stats } from "../api";
+  import ExportPanel from "../components/ExportPanel.svelte";
   import {
     errorCategoryLabel,
     percent,
@@ -14,9 +15,12 @@
 
   interface Props {
     onopen: (text: string) => void;
+    /** Abre a aba Baralhos. */
+    ondecks?: () => void;
   }
 
-  let { onopen }: Props = $props();
+  let { onopen, ondecks }: Props = $props();
+  let exporting = $state(false);
 
   const PERIODS: { days: number | null; label: string }[] = [
     { days: 7, label: "7 dias" },
@@ -68,13 +72,31 @@
   }
 </script>
 
-<div class="periods" role="group" aria-label="Período">
-  {#each PERIODS as p (p.label)}
-    <button type="button" class:active={days === p.days} aria-pressed={days === p.days} onclick={() => (days = p.days)}
-      >{p.label}</button
-    >
-  {/each}
+<div class="bar-top">
+  <div class="periods" role="group" aria-label="Período">
+    {#each PERIODS as p (p.label)}
+      <button type="button" class:active={days === p.days} aria-pressed={days === p.days} onclick={() => (days = p.days)}
+        >{p.label}</button
+      >
+    {/each}
+  </div>
+  <button
+    type="button"
+    class="export"
+    aria-expanded={exporting}
+    title="Exportar palavras, traduções, favoritos e erros como flashcards (CSV para o Anki) ou guardar como baralho"
+    onclick={() => (exporting = !exporting)}>Exportar</button
+  >
 </div>
+
+{#if exporting}
+  <ExportPanel
+    since={periodStart(days)}
+    periodLabel={PERIODS.find((p) => p.days === days)?.label ?? ""}
+    onclose={() => (exporting = false)}
+    {ondecks}
+  />
+{/if}
 
 {#if error}
   <p class="error">{error}</p>
@@ -258,10 +280,26 @@
       --bar: #338ced;
     }
   }
+  .bar-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+  }
   .periods {
     display: flex;
     gap: 0.25rem;
-    margin-bottom: 1rem;
+  }
+  .export {
+    font: inherit;
+    font-size: 0.88rem;
+    color: white;
+    background: #2f6fde;
+    border: 1px solid #2f6fde;
+    border-radius: 999px;
+    padding: 0.2rem 0.9rem;
+    cursor: pointer;
   }
   .periods button {
     font: inherit;

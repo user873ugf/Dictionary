@@ -17,6 +17,7 @@
     timeLabel,
   } from "../format";
   import { library } from "../library.svelte";
+  import DecksPage from "./DecksPage.svelte";
   import StatsPage from "./StatsPage.svelte";
 
   interface Props {
@@ -28,7 +29,7 @@
 
   let { onopen, disabled = false, onsettings }: Props = $props();
 
-  let view = $state<"list" | "stats">("list");
+  let view = $state<"list" | "stats" | "decks">("list");
   let kind = $state<HistoryKind | null>(null);
   let filter = $state("");
   let confirming = $state(false);
@@ -93,6 +94,9 @@
     <button type="button" role="tab" aria-selected={view === "stats"} class:active={view === "stats"} onclick={() => (view = "stats")}
       >Estatísticas</button
     >
+    <button type="button" role="tab" aria-selected={view === "decks"} class:active={view === "decks"} onclick={() => (view = "decks")}
+      >Baralhos</button
+    >
   </div>
 </div>
 
@@ -104,7 +108,9 @@
 {/if}
 
 {#if view === "stats"}
-  <StatsPage {onopen} />
+  <StatsPage {onopen} ondecks={() => (view = "decks")} />
+{:else if view === "decks"}
+  <DecksPage onstats={() => (view = "stats")} />
 {:else}
   <div class="tools">
     <div class="chips" role="group" aria-label="Tipo">

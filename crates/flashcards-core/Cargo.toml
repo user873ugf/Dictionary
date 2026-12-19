@@ -1,0 +1,16 @@
+[package]
+name = "flashcards-core"
+description = "Flashcards a partir do histórico: seleção, verso pelo dicionário, CSV para o Anki e baralhos guardados."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+dict-core.workspace = true
+history-core.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
