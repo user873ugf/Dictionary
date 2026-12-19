@@ -74,31 +74,41 @@ fn build_folded<'a>(keys: impl Iterator<Item = &'a str>) -> Result<Set<Vec<u8>>>
 impl WordIndex {
     /// Lê todas as chaves do pacote e monta o índice em memória.
     pub fn build(conn: &Connection) -> Result<WordIndex> {
-        // A ordenação BINARY do SQLite compara bytes UTF-8, a mesma ordem
-        // que o `fst` exige.
+        // Lê sem ordenar (as tabelas já estão na ordem de inserção, então é
+        // uma leitura sequencial) e ordena em Rust, bem mais rápido que o
+        // GROUP BY/ORDER BY do SQLite com milhões de linhas.
+        let mut keys: Vec<(String, u64)> = Vec::new();
         let mut st = conn.prepare(
-            "SELECT k, sum(n) FROM (
-                 SELECT e.word_key AS k,
-                        CASE WHEN e.is_form_of THEN 0
-                             ELSE (SELECT count(*) FROM senses s WHERE s.entry_id = e.id) END AS n
-                 FROM entries e
-                 UNION ALL
-                 SELECT form_key, 0 FROM forms
-             ) WHERE k <> '' GROUP BY k ORDER BY k",
+            "SELECT e.word_key, e.is_form_of, count(s.id)
+             FROM entries e LEFT JOIN senses s ON s.entry_id = e.id
+             GROUP BY e.id",
         )?;
         let mut rows = st.query([])?;
-        let mut builder = MapBuilder::memory();
-        let mut last: Vec<u8> = Vec::new();
         while let Some(row) = rows.next()? {
-            let key: String = row.get(0)?;
-            let score: i64 = row.get(1)?;
-            // Proteção contra uma ordem inesperada: pula em vez de falhar.
-            if !last.is_empty() && key.as_bytes() <= last.as_slice() {
-                continue;
+            let is_form_of: bool = row.get(1)?;
+            let senses: i64 = row.get(2)?;
+            let score = if is_form_of { 0 } else { senses.max(0) as u64 };
+            keys.push((row.get(0)?, score));
+        }
+        let mut st = conn.prepare("SELECT DISTINCT form_key FROM forms")?;
+        let mut rows = st.query([])?;
+        while let Some(row) = rows.next()? {
+            keys.push((row.get(0)?, 0));
+        }
+        keys.retain(|(k, _)| !k.is_empty());
+        // Ordem de bytes UTF-8, a que o `fst` exige.
+        keys.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let mut builder = MapBuilder::memory();
+        let mut i = 0;
+        while i < keys.len() {
+            let mut score = 0;
+            let mut j = i;
+            while j < keys.len() && keys[j].0 == keys[i].0 {
+                score += keys[j].1;
+                j += 1;
             }
-            builder.insert(key.as_bytes(), score.max(0) as u64)?;
-            last.clear();
-            last.extend_from_slice(key.as_bytes());
+            builder.insert(keys[i].0.as_bytes(), score)?;
+            i = j;
         }
         let map = Map::new(builder.into_inner()?)?;
         WordIndex::from_map(map)
