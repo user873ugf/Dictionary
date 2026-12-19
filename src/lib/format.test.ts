@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { formatShortcut, methodLabel, packFileName, queryKindLabel } from "./format";
+import {
+  formatMicros,
+  formatShortcut,
+  languageName,
+  methodLabel,
+  packFileName,
+  posLabel,
+  queryKindLabel,
+} from "./format";
 
 describe("formatShortcut", () => {
   it("usa Ctrl no Windows e no Linux", () => {
@@ -39,5 +47,20 @@ describe("methodLabel", () => {
     expect(methodLabel("ui_automation")).toBe("lido via UI Automation");
     expect(methodLabel("clipboard")).toBe("lido via Ctrl+C");
     expect(methodLabel(null)).toBe("");
+  });
+});
+
+describe("dicionário", () => {
+  it("traduz classes gramaticais e idiomas", () => {
+    expect(posLabel("verb")).toBe("verbo");
+    expect(posLabel("verb", "Forma verbal", "pt")).toBe("forma verbal");
+    expect(posLabel("verb", "Verb", "en")).toBe("verbo");
+    expect(posLabel("xyz")).toBe("xyz");
+    expect(languageName("en")).toBe("Inglês");
+  });
+
+  it("formata o tempo da busca", () => {
+    expect(formatMicros(1234)).toBe("1,2 ms");
+    expect(formatMicros(48_600)).toBe("49 ms");
   });
 });

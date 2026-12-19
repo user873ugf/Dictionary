@@ -1,15 +1,51 @@
 <script lang="ts">
   // Popup que abre perto do cursor quando um atalho dispara.
-  // Fase 1: mostra o texto capturado. Tradução e verbete chegam nas fases 4 e 5.
+  // Palavras e expressões curtas abrem o verbete (fase 3); frases mostram o
+  // texto capturado até o tradutor chegar (fases 4 e 5).
   import { listen } from "@tauri-apps/api/event";
-  import { getLastCapture, hidePopup, openMain, type CaptureResult } from "./lib/api";
-  import { methodLabel, queryKindLabel } from "./lib/format";
+  import {
+    getLastCapture,
+    hidePopup,
+    lookup,
+    openMain,
+    type CaptureResult,
+    type LookupResponse,
+  } from "./lib/api";
+  import LookupView from "./lib/components/LookupView.svelte";
+  import { formatMicros, methodLabel, queryKindLabel } from "./lib/format";
 
   let capture = $state<CaptureResult | null>(null);
+  let result = $state<LookupResponse | null>(null);
+  let lookupError = $state<string | null>(null);
+  let searching = $state(false);
+  /** Palavra mostrada agora (muda ao clicar numa sugestão ou sinônimo). */
+  let shown = $state<string | null>(null);
+  let main = $state<HTMLElement | null>(null);
 
   function accept(next: CaptureResult) {
-    if (!capture || next.id >= capture.id) capture = next;
+    if (capture && next.id < capture.id) return;
+    capture = next;
+    result = null;
+    lookupError = null;
+    shown = null;
+    if (next.text && next.kind === "lookup") search(next.text);
   }
+
+  function search(text: string) {
+    shown = text;
+    searching = true;
+    lookup(text)
+      .then((r) => {
+        if (shown !== text) return;
+        result = r;
+        lookupError = null;
+        main?.scrollTo(0, 0);
+      })
+      .catch((e) => (lookupError = String(e)))
+      .finally(() => (searching = false));
+  }
+
+  const noPacks = $derived(result !== null && result.status.packs.length === 0);
 
   $effect(() => {
     getLastCapture().then((c) => c && accept(c));
@@ -35,8 +71,25 @@
     </div>
   </header>
 
-  <main>
-    {#if capture?.text}
+  <main bind:this={main}>
+    {#if capture?.text && capture.kind === "lookup"}
+      {#if noPacks && result}
+        <p class="empty">Nenhum dicionário encontrado.</p>
+        <p class="note">
+          Gere os pacotes com <code>cargo run -p builder --release -- build all</code> ou copie
+          <code>en.sqlite</code> e <code>pt.sqlite</code> para uma destas pastas:
+        </p>
+        <ul class="note">
+          {#each result.status.searched as dir (dir)}<li><code>{dir}</code></li>{/each}
+        </ul>
+      {:else if result}
+        <LookupView results={result.results} compact onword={search} />
+      {:else if lookupError}
+        <p class="error">{lookupError}</p>
+      {:else}
+        <p class="note">Buscando “{shown}”…</p>
+      {/if}
+    {:else if capture?.text}
       <blockquote>{capture.text}</blockquote>
       {#if capture.truncated}
         <p class="note">Seleção muito longa: só o começo foi lido.</p>
@@ -58,7 +111,10 @@
   {#if capture?.text}
     <footer>
       <span class="badge">{queryKindLabel(capture.kind)}</span>
-      <span class="meta">{methodLabel(capture.method)} · {capture.elapsed_ms} ms</span>
+      <span class="meta">
+        {methodLabel(capture.method)} · {capture.elapsed_ms} ms
+        {#if result && !searching}· busca {formatMicros(result.elapsed_us)}{/if}
+      </span>
     </footer>
   {/if}
 </div>
@@ -128,6 +184,13 @@
     opacity: 0.7;
     font-size: 0.9rem;
   }
+  code {
+    font-size: 0.85em;
+    overflow-wrap: anywhere;
+  }
+  ul.note {
+    padding-left: 1.1rem;
+  }
   .error {
     color: #c62828;
     font-size: 0.85rem;
@@ -142,11 +205,13 @@
     font-size: 0.8rem;
   }
   .badge {
+    white-space: nowrap;
     padding: 0.1rem 0.5rem;
     border-radius: 999px;
     background: color-mix(in srgb, #2f6fde 18%, transparent);
   }
   .meta {
+    text-align: right;
     opacity: 0.6;
   }
 </style>

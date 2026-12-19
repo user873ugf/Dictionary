@@ -108,7 +108,7 @@ pub fn fill(
     )?;
     conn.execute_batch(SCHEMA_SQL)?;
     conn.execute_batch(
-        "CREATE TEMP TABLE forms_raw (form TEXT NOT NULL, lemma TEXT NOT NULL, pos TEXT NOT NULL, tags TEXT);",
+        "CREATE TEMP TABLE forms_raw (form_key TEXT NOT NULL, form TEXT NOT NULL, lemma TEXT NOT NULL, pos TEXT NOT NULL, tags TEXT);",
     )?;
 
     let targets: Vec<&str> = Language::ALL
@@ -163,7 +163,7 @@ pub fn fill(
     // descarta remissões quebradas do Wiktionary.
     tx.execute(
         "INSERT OR IGNORE INTO forms (form_key, form, lemma, pos, tags)
-         SELECT lower(trim(r.form)), r.form, r.lemma, r.pos, r.tags
+         SELECT r.form_key, r.form, r.lemma, r.pos, r.tags
          FROM temp.forms_raw r
          WHERE EXISTS (SELECT 1 FROM entries e WHERE e.word = r.lemma AND e.is_form_of = 0)",
         [],
@@ -268,7 +268,10 @@ impl<'c> Writer<'c> {
             pron: conn.prepare(
                 "INSERT INTO pronunciations (entry_id, ipa, audio_url, tags) VALUES (?1, ?2, ?3, ?4)",
             )?,
-            form_raw: conn.prepare("INSERT INTO temp.forms_raw (form, lemma, pos, tags) VALUES (?1, ?2, ?3, ?4)")?,
+            // A chave é calculada em Rust: o `lower()` do SQLite só converte ASCII.
+            form_raw: conn.prepare(
+                "INSERT INTO temp.forms_raw (form_key, form, lemma, pos, tags) VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?,
             fts: conn.prepare("INSERT INTO senses_fts (rowid, gloss, examples) VALUES (?1, ?2, ?3)")?,
             stats: Stats::default(),
         })
@@ -334,6 +337,7 @@ impl<'c> Writer<'c> {
             for lemma in &form_of {
                 if *lemma != word {
                     self.form_raw.execute(params![
+                        lookup_key(word),
                         word,
                         lemma,
                         e.pos,
@@ -360,8 +364,13 @@ impl<'c> Writer<'c> {
             {
                 continue;
             }
-            self.form_raw
-                .execute(params![form, word, e.pos, tags_json(&f.tags, &f.raw_tags)])?;
+            self.form_raw.execute(params![
+                lookup_key(form),
+                form,
+                word,
+                e.pos,
+                tags_json(&f.tags, &f.raw_tags)
+            ])?;
         }
         Ok(())
     }

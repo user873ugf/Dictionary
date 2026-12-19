@@ -5,8 +5,8 @@ use tauri::{AppHandle, Manager, PhysicalPosition, Runtime};
 pub const LABEL: &str = "popup";
 
 /// Tamanho do popup em pixels lógicos (igual ao de `tauri.conf.json`).
-pub const WIDTH: f64 = 420.0;
-pub const HEIGHT: f64 = 280.0;
+pub const WIDTH: f64 = 440.0;
+pub const HEIGHT: f64 = 400.0;
 
 /// Distância entre o cursor e o canto do popup, em pixels lógicos.
 const GAP: f64 = 14.0;

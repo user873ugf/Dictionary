@@ -1,8 +1,9 @@
 //! Esquema dos pacotes SQLite (`en.sqlite`, `pt.sqlite`...).
 //!
-//! O `builder` cria os pacotes com [`SCHEMA_SQL`] e a busca (fase 3) lê as
-//! mesmas tabelas. Mudou o esquema? Suba [`SCHEMA_VERSION`] para o app
-//! recusar pacotes antigos em vez de ler dados errados.
+//! O `builder` cria os pacotes com [`SCHEMA_SQL`] e a busca
+//! ([`crate::Dictionary`]) lê as mesmas tabelas. Mudou o esquema? Suba
+//! [`SCHEMA_VERSION`] para o app recusar pacotes antigos em vez de ler
+//! dados errados.
 //!
 //! Tabelas:
 //!

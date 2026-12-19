@@ -56,3 +56,44 @@ const METHOD_LABELS: Record<string, string> = {
 export function methodLabel(method: string | null): string {
   return method ? (METHOD_LABELS[method] ?? method) : "";
 }
+
+const LANGUAGE_NAMES: Record<string, string> = { pt: "Português", en: "Inglês" };
+
+export function languageName(code: string): string {
+  return LANGUAGE_NAMES[code] ?? code;
+}
+
+// Classes gramaticais do wiktextract (edição inglesa); a edição portuguesa
+// também traz `pos_title` ("Verbo"), que tem preferência quando existe.
+const POS_NAMES: Record<string, string> = {
+  noun: "substantivo",
+  verb: "verbo",
+  adj: "adjetivo",
+  adv: "advérbio",
+  pron: "pronome",
+  prep: "preposição",
+  conj: "conjunção",
+  intj: "interjeição",
+  det: "determinante",
+  article: "artigo",
+  num: "numeral",
+  particle: "partícula",
+  phrase: "expressão",
+  prep_phrase: "locução prepositiva",
+  proverb: "provérbio",
+  prefix: "prefixo",
+  suffix: "sufixo",
+  contraction: "contração",
+  abbrev: "abreviação",
+};
+
+export function posLabel(pos: string, posTitle?: string | null, language?: string): string {
+  if (posTitle && language === "pt") return posTitle.toLowerCase();
+  return POS_NAMES[pos] ?? pos;
+}
+
+/** "1,2 ms" a partir de microssegundos. */
+export function formatMicros(us: number): string {
+  const ms = us / 1000;
+  return `${ms < 10 ? ms.toFixed(1).replace(".", ",") : Math.round(ms)} ms`;
+}
