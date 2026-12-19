@@ -1,0 +1,236 @@
+//! Leitura do campo em foco via UI Automation.
+//!
+//! A ordem das checagens importa: processo (próprio app, excluídos), campo
+//! de senha e nomes sensíveis vêm antes de qualquer leitura do texto.
+
+use std::hash::{Hash, Hasher};
+
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+};
+use windows::Win32::System::Threading::{
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, IUIAutomation, IUIAutomation2, IUIAutomationElement, IUIAutomationTextPattern,
+    IUIAutomationValuePattern, UIA_CONTROLTYPE_ID, UIA_ComboBoxControlTypeId,
+    UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_IsReadOnlyAttributeId, UIA_TextPatternId,
+    UIA_ValuePatternId,
+};
+use windows::core::{Interface, PWSTR};
+
+use crate::{AppInfo, Field, FieldKey, Focus, Policy, Rect, Skip, is_excluded, is_sensitive_name};
+
+/// Tempo máximo de espera por apps que não respondem, em ms.
+const TIMEOUT_MS: u32 = 800;
+
+pub(crate) struct Reader {
+    automation: IUIAutomation,
+    com: bool,
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        if self.com {
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+fn err(e: windows::core::Error) -> String {
+    format!("UI Automation: {e}")
+}
+
+impl Reader {
+    pub(crate) fn new() -> Result<Reader, String> {
+        // S_FALSE (já iniciado) também conta como sucesso e precisa do Uninitialize.
+        let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+        let automation: IUIAutomation =
+            match unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) } {
+                Ok(a) => a,
+                Err(e) => {
+                    if com {
+                        unsafe { CoUninitialize() };
+                    }
+                    return Err(err(e));
+                }
+            };
+        if let Ok(a2) = automation.cast::<IUIAutomation2>() {
+            unsafe {
+                let _ = a2.SetConnectionTimeout(TIMEOUT_MS);
+                let _ = a2.SetTransactionTimeout(TIMEOUT_MS);
+            }
+        }
+        Ok(Reader { automation, com })
+    }
+
+    pub(crate) fn read(&self, policy: &Policy) -> Result<Focus, String> {
+        unsafe {
+            let element = match self.automation.GetFocusedElement() {
+                Ok(e) => e,
+                // Sem foco (área de trabalho) ou app que não responde.
+                Err(_) => return Ok(Focus::Nothing),
+            };
+            read_element(&element, policy)
+        }
+    }
+}
+
+unsafe fn read_element(element: &IUIAutomationElement, policy: &Policy) -> Result<Focus, String> {
+    unsafe {
+        let pid = element.CurrentProcessId().map_err(err)? as u32;
+        let app = AppInfo {
+            process: process_name(pid).unwrap_or_default(),
+            pid,
+        };
+        let skip = |reason| {
+            Ok(Focus::Skipped {
+                app: Some(app.clone()),
+                reason,
+            })
+        };
+        if pid == policy.own_pid {
+            return skip(Skip::OwnApp);
+        }
+        if is_excluded(&app.process, &policy.excluded_apps) {
+            return skip(Skip::ExcludedApp);
+        }
+        if element
+            .CurrentIsPassword()
+            .map(|b| b.as_bool())
+            .unwrap_or(true)
+        {
+            // Na dúvida (o app não respondeu), trata como senha.
+            return skip(Skip::Password);
+        }
+        let name = element
+            .CurrentName()
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        let id = element
+            .CurrentAutomationId()
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        let help = element
+            .CurrentHelpText()
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        let class = element
+            .CurrentClassName()
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        if is_sensitive_name(&[&name, &id, &help]) {
+            return skip(Skip::Sensitive);
+        }
+        let control = element
+            .CurrentControlType()
+            .unwrap_or(UIA_CONTROLTYPE_ID(0));
+        if control == UIA_ComboBoxControlTypeId {
+            return skip(Skip::NotEditable);
+        }
+        let is_edit = control == UIA_EditControlTypeId;
+        let text_pattern: Option<IUIAutomationTextPattern> =
+            element.GetCurrentPatternAs(UIA_TextPatternId).ok();
+        let value_pattern: Option<IUIAutomationValuePattern> =
+            element.GetCurrentPatternAs(UIA_ValuePatternId).ok();
+        if !is_edit && text_pattern.is_none() {
+            return skip(Skip::NotEditable);
+        }
+        if let Some(v) = &value_pattern
+            && v.CurrentIsReadOnly().map(|b| b.as_bool()).unwrap_or(false)
+        {
+            return skip(Skip::ReadOnly);
+        }
+        let limit = if policy.max_chars == 0 {
+            crate::MAX_CHARS
+        } else {
+            policy.max_chars
+        };
+        let text = if let Some(tp) = &text_pattern {
+            let range = tp.DocumentRange().map_err(err)?;
+            // Só lê se o texto for editável. Num campo (Edit), "não sei" vale
+            // como editável; num documento ou em outros controles, só um
+            // "não é somente leitura" explícito (a página de um site é um
+            // documento somente leitura).
+            let read_only = range
+                .GetAttributeValue(UIA_IsReadOnlyAttributeId)
+                .ok()
+                .and_then(|v: VARIANT| bool::try_from(&v).ok());
+            match read_only {
+                Some(true) => return skip(Skip::ReadOnly),
+                None if !is_edit => return skip(Skip::ReadOnly),
+                _ => {}
+            }
+            let max = i32::try_from(limit + 1).unwrap_or(i32::MAX);
+            range.GetText(max).map(|s| s.to_string()).ok()
+        } else {
+            value_pattern
+                .as_ref()
+                .and_then(|v| v.CurrentValue().ok())
+                .map(|s| s.to_string())
+        };
+        let Some(text) = text else {
+            return skip(Skip::NoText);
+        };
+        if text.chars().count() > limit {
+            return skip(Skip::TooLong);
+        }
+        let control_name = if is_edit {
+            "Edit"
+        } else if control == UIA_DocumentControlTypeId {
+            "Document"
+        } else {
+            "Outro"
+        };
+        let window = element
+            .CurrentNativeWindowHandle()
+            .map(|h| h.0 as isize)
+            .unwrap_or(0);
+        let bounds = element
+            .CurrentBoundingRectangle()
+            .map(|r| Rect {
+                left: r.left,
+                top: r.top,
+                width: r.right - r.left,
+                height: r.bottom - r.top,
+            })
+            .unwrap_or_default();
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        id.hash(&mut h);
+        class.hash(&mut h);
+        let key = FieldKey {
+            pid,
+            window,
+            control: control.0,
+            runtime: h.finish(),
+        };
+        Ok(Focus::Field(Field {
+            app,
+            key,
+            control: control_name,
+            bounds,
+            text,
+        }))
+    }
+}
+
+/// Nome do executável de um processo ("WhatsApp.exe").
+fn process_name(pid: u32) -> Option<String> {
+    unsafe {
+        let handle: HANDLE = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        );
+        let _ = CloseHandle(handle);
+        ok.ok()?;
+        let path = String::from_utf16_lossy(&buf[..len as usize]);
+        path.rsplit(['\\', '/']).next().map(str::to_string)
+    }
+}

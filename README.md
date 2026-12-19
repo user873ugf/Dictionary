@@ -88,6 +88,7 @@ crates/
   mcp-core/             # servidor MCP: protocolo, ferramentas e ponte stdio → app
   grammar-core/         # corretor: LanguageTool local, verificação frase por frase
   lang-detect/          # idioma de cada frase (Lingua, offline) para o corretor
+  focus-text/           # campo de texto em foco (UI Automation) para o corretor global
 builder/                # CLI que gera os pacotes .sqlite (fase 2)
 data/                   # dumps e pacotes gerados (fora do Git)
 docs/                   # decisões e arquitetura
@@ -316,6 +317,33 @@ cargo test -p grammar-core --release -- --ignored --nocapture   # testa com o se
 Com o corretor aberto, o app usa de 500 MB a 1 GB de memória a mais (o Java fica limitado a 1 GB).
 A primeira verificação de cada idioma carrega as regras; o app faz isso ao abrir o corretor.
 No Windows, o Java roda sem janela e fecha junto com o app, mesmo se o app travar.
+
+### Corretor no PC inteiro (Windows, em teste)
+
+Em **Configurações › Corretor no PC inteiro**, a opção "Acompanhar o que eu escrevo em qualquer app"
+(desligada por padrão) faz o app ler o campo em que você está digitando, em qualquer programa, e
+verificar o texto quando você para de digitar por 1,5 s. Cada frase é corrigida no seu idioma, no
+modo estrito: frase curta sem contexto não é marcada. Nesta fase (8B) os erros aparecem só no
+**modo de teste**, no fim da aba Corrigir, com o app, o tipo de campo, os idiomas e as palavras
+marcadas. O sublinhado na tela vem na fase 8C.
+
+Segurança:
+
+- Não é um registro de teclas. A cada 0,4 s o app pergunta ao Windows, pela UI Automation (a mesma
+  acessibilidade dos leitores de tela), qual campo está em foco e o que está escrito nele.
+- O texto fica só na memória durante a verificação e é descartado. Nada vai para o disco, para o
+  histórico ou para fora do computador. O modo de teste recebe só as palavras marcadas, sem o texto
+  e sem as frases, e a lista some ao fechar o app.
+- Nunca são lidos: campos de senha, campos cujo nome indica cartão, CVV, código de verificação, PIN,
+  token ou CPF, os apps da lista de excluídos (já vêm 1Password, Bitwarden, Dashlane, KeePass,
+  KeePassXC, LastPass e Proton Pass) e as janelas do próprio Dicionário. Essas checagens vêm antes de
+  qualquer leitura.
+- Só campos editáveis: a página de um site ou um documento aberto para leitura não são lidos.
+- **Pausar corretor global**, no menu da bandeja (ou o botão do modo de teste), para tudo na hora.
+
+Limites: apps que não expõem o texto ao Windows (alguns em Electron, jogos, terminais) aparecem no
+modo de teste como "este app não expõe o texto". Campos com mais de 10 mil caracteres (um documento
+inteiro do Word) ficam de fora por enquanto. No Linux e no macOS a opção não faz nada.
 
 ## Claude e outros assistentes (MCP)
 

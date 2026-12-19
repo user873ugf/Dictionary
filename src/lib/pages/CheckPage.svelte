@@ -6,6 +6,7 @@
   import CorrectionHistory from "../components/CorrectionHistory.svelte";
   import GrammarView from "../components/GrammarView.svelte";
   import LanguageSpans from "../components/LanguageSpans.svelte";
+  import MonitorPanel from "../components/MonitorPanel.svelte";
   import { formatMillis } from "../format";
   import {
     CATEGORIES,
@@ -281,6 +282,8 @@
       Dica: selecione um texto em qualquer programa e aperte {shortcut} para corrigir num popup.
     </p>
   {/if}
+
+  <MonitorPanel />
 
   <CorrectionHistory {onword} />
 

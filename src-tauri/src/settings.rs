@@ -103,6 +103,32 @@ impl Default for GrammarSettings {
     }
 }
 
+/// Corretor no PC inteiro (fase 8B): lê o campo em que o usuário está
+/// digitando, em qualquer app, e verifica o texto quando ele para de digitar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MonitorSettings {
+    /// Desligado por padrão: o usuário liga nas Configurações.
+    pub enabled: bool,
+    /// Apps que nunca são lidos (nome do executável).
+    pub excluded_apps: Vec<String>,
+    /// Quanto tempo o texto precisa ficar parado para ser verificado (ms).
+    pub idle_ms: u64,
+}
+
+impl Default for MonitorSettings {
+    fn default() -> Self {
+        MonitorSettings {
+            enabled: false,
+            excluded_apps: focus_text::DEFAULT_EXCLUDED_APPS
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            idle_ms: 1500,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -117,6 +143,8 @@ pub struct Settings {
     /// Guardar as consultas no histórico.
     pub save_history: bool,
     pub grammar: GrammarSettings,
+    /// Corretor no PC inteiro.
+    pub monitor: MonitorSettings,
     /// Servidor MCP (Claude Desktop e outros assistentes): desligado,
     /// somente leitura ou leitura e escrita.
     pub mcp: mcp_core::Access,
@@ -164,6 +192,7 @@ impl Default for Settings {
             autostart: true,
             save_history: true,
             grammar: GrammarSettings::default(),
+            monitor: MonitorSettings::default(),
             mcp: mcp_core::Access::Off,
         }
     }
@@ -212,7 +241,9 @@ mod tests {
         // Arquivos de versões anteriores ganham o atalho e as opções do corretor.
         assert_eq!(s.shortcuts.check, DEFAULT_CHECK_SHORTCUT);
         assert_eq!(s.grammar, GrammarSettings::default());
-        // O MCP começa desligado.
+        // O corretor no PC inteiro e o MCP começam desligados.
+        assert!(!s.monitor.enabled);
+        assert!(s.monitor.excluded_apps.iter().any(|a| a == "KeePass.exe"));
         assert_eq!(s.mcp, mcp_core::Access::Off);
     }
 

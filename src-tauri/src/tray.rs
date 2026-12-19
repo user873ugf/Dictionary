@@ -1,8 +1,8 @@
 //! Ícone e menu da bandeja do sistema.
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Manager, Runtime};
 
 use crate::{Page, show_main};
 
@@ -11,6 +11,14 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let history = MenuItem::with_id(app, "history", "Histórico", true, None::<&str>)?;
     let favorites = MenuItem::with_id(app, "favorites", "Favoritos", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Configurações…", true, None::<&str>)?;
+    let pause = CheckMenuItem::with_id(
+        app,
+        "monitor_pause",
+        "Pausar corretor global",
+        true,
+        false,
+        None::<&str>,
+    )?;
     let quit = MenuItem::with_id(app, "quit", "Sair", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -19,6 +27,8 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             &history,
             &favorites,
             &settings,
+            &PredefinedMenuItem::separator(app)?,
+            &pause,
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
@@ -33,6 +43,7 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             "history" => show_main(app, Page::History),
             "favorites" => show_main(app, Page::Favorites),
             "settings" => show_main(app, Page::Settings),
+            "monitor_pause" => crate::monitor::toggle_paused(app),
             "quit" => app.exit(0),
             _ => {}
         })
@@ -50,5 +61,16 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         builder = builder.icon(icon.clone());
     }
     builder.build(app)?;
+    app.manage(PauseItem(pause));
     Ok(())
+}
+
+/// Item "Pausar corretor global" do menu, para marcar quando a pausa muda
+/// por outro lugar (o modo de teste).
+struct PauseItem<R: Runtime>(CheckMenuItem<R>);
+
+pub fn set_monitor_paused<R: Runtime>(app: &AppHandle<R>, paused: bool) {
+    if let Some(item) = app.try_state::<PauseItem<R>>() {
+        let _ = item.0.set_checked(paused);
+    }
 }
