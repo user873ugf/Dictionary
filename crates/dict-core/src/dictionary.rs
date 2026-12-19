@@ -34,7 +34,10 @@ impl Dictionary {
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
-        conn.execute_batch("PRAGMA query_only = ON; PRAGMA cache_size = -32000;")?;
+        // mmap evita uma cópia por página lida (ajuda bastante no Windows).
+        conn.execute_batch(
+            "PRAGMA query_only = ON; PRAGMA cache_size = -32000; PRAGMA mmap_size = 1073741824;",
+        )?;
         let meta = |key: &str| -> Result<Option<String>> {
             Ok(conn
                 .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
@@ -52,12 +55,26 @@ impl Dictionary {
             .and_then(Language::from_code)
             .ok_or_else(|| Error::Incompatible(format!("{} não diz o idioma", path.display())))?;
         let index = WordIndex::load_or_build(path, &conn)?;
-        Ok(Dictionary {
+        let dict = Dictionary {
             language,
             path: path.to_path_buf(),
             conn: Mutex::new(conn),
             index,
-        })
+        };
+        dict.warm_up();
+        Ok(dict)
+    }
+
+    /// Uma consulta de aquecimento: lê do disco as páginas de cima dos
+    /// índices e prepara as consultas, para a primeira busca de verdade não
+    /// pagar isso (no Windows, com o disco frio, eram dezenas de ms).
+    fn warm_up(&self) {
+        let word = match self.language {
+            Language::En => "went",
+            Language::Pt => "fizeram",
+        };
+        let _ = self.lookup(word);
+        let _ = self.search_text(word, 1);
     }
 
     pub fn language(&self) -> Language {
@@ -251,11 +268,13 @@ fn find(conn: &Connection, key: &str) -> Result<(Vec<Entry>, Vec<Inflection>)> {
     }
     // Ordem: remissões (curtas), verbetes exatos importantes, lemas das
     // flexões, demais verbetes exatos. `sort_by_key` é estável.
+    // Entre os lemas, o de mais acepções primeiro: "went" leva a "go" (69
+    // acepções) antes de "gan", "ween" e "wend" (arcaicos).
     all.sort_by_key(|e| match (e.matched, e.is_form_of) {
-        (Match::Exact, true) => 0,
-        (Match::Exact, false) if e.senses.len() >= MAIN_ENTRY_MIN_SENSES => 1,
-        (Match::Inflection, _) => 2,
-        (Match::Exact, false) => 3,
+        (Match::Exact, true) => (0, 0),
+        (Match::Exact, false) if e.senses.len() >= MAIN_ENTRY_MIN_SENSES => (1, 0),
+        (Match::Inflection, _) => (2, usize::MAX - e.senses.len()),
+        (Match::Exact, false) => (3, 0),
     });
     Ok((all, inflections))
 }
@@ -297,19 +316,28 @@ fn fill_entry(conn: &Connection, e: &mut Entry) -> Result<()> {
         })?
         .collect::<rusqlite::Result<_>>()?;
 
+    // Uma consulta só para os exemplos de todas as acepções.
     let mut st = conn.prepare_cached(
-        "SELECT text, translation, source FROM examples WHERE sense_id = ?1 ORDER BY id",
+        "SELECT x.sense_id, x.text, x.translation, x.source
+         FROM senses s JOIN examples x ON x.sense_id = s.id
+         WHERE s.entry_id = ?1 ORDER BY x.id",
     )?;
-    for s in &mut e.senses {
-        s.examples = st
-            .query_map([s.id], |r| {
-                Ok(Example {
-                    text: r.get(0)?,
-                    translation: r.get(1)?,
-                    source: r.get(2)?,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
+    let rows = st
+        .query_map([e.id], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                Example {
+                    text: r.get(1)?,
+                    translation: r.get(2)?,
+                    source: r.get(3)?,
+                },
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (sense_id, x) in rows {
+        if let Some(s) = e.senses.iter_mut().find(|s| s.id == sense_id) {
+            s.examples.push(x);
+        }
     }
 
     let mut st = conn.prepare_cached(
