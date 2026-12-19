@@ -12,6 +12,7 @@ pub mod models;
 pub mod pack;
 pub mod sources;
 pub mod validate;
+pub mod wordnet;
 
 use std::path::PathBuf;
 

@@ -27,8 +27,8 @@ pub use fold::{edit_distance, fold};
 pub use index::{Suggestion, WordIndex};
 pub use language::{DictionaryPack, Language};
 pub use model::{
-    BilingualEntry, BilingualResult, Completion, Entry, Inflection, LookupResult, Match, TextHit,
-    WordTranslation,
+    BilingualEntry, BilingualResult, Completion, Conjugation, Entry, Inflection, LookupResult,
+    Match, SynonymGroup, TextHit, VerbForm, WordTranslation,
 };
 pub use query::{QueryKind, classify, normalize};
 pub use schema::lookup_key;

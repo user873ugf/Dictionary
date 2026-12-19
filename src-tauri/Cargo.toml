@@ -27,3 +27,4 @@ serde_json.workspace = true
 dict-core.workspace = true
 translate-core.workspace = true
 selection.workspace = true
+doc-text.workspace = true

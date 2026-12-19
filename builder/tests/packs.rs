@@ -273,3 +273,52 @@ fn real_english_pack_has_known_words() {
 fn real_portuguese_pack_has_known_words() {
     assert_known_words(&real_pack(Language::Pt), Language::Pt, true);
 }
+
+#[test]
+fn keeps_the_full_conjugation_of_verbs() {
+    let (conn, stats) = build_fixture("verb-forms", Language::Pt, false);
+    assert!(stats.verb_forms > 0);
+    // Ao contrário de `forms`, a tabela guarda as formas na ordem e com as tags.
+    let rows = strings(
+        &conn,
+        "SELECT form || ' ' || coalesce(tags, '') FROM verb_forms WHERE lemma = 'fazer' ORDER BY position",
+    );
+    assert_eq!(
+        rows,
+        [
+            "fazendo [\"gerund\"]",
+            "feito [\"participle\"]",
+            "faço [\"singular\",\"first-person\",\"indicative\"]"
+        ]
+    );
+    // Remissões ("fizeram") não têm conjugação própria.
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT count(*) FROM verb_forms WHERE lemma = 'fizeram'"
+        ),
+        0
+    );
+}
+
+#[test]
+fn upgrade_adds_verb_forms_to_an_old_pack() {
+    let (mut conn, stats) = build_fixture("upgrade", Language::Pt, false);
+    conn.execute_batch("DROP TABLE verb_forms;").unwrap();
+    let n = pack::upgrade_verb_forms(
+        &mut conn,
+        pack::open_jsonl(&fixture("pt-sample.jsonl")).unwrap(),
+        Language::Pt,
+    )
+    .unwrap();
+    assert_eq!(n, stats.verb_forms);
+    // Rodar de novo não duplica.
+    let again = pack::upgrade_verb_forms(
+        &mut conn,
+        pack::open_jsonl(&fixture("pt-sample.jsonl")).unwrap(),
+        Language::Pt,
+    )
+    .unwrap();
+    assert_eq!(again, n);
+    assert_eq!(count(&conn, "SELECT count(*) FROM verb_forms"), n as i64);
+}

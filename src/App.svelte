@@ -11,14 +11,17 @@
   import FavoritesPage from "./lib/pages/FavoritesPage.svelte";
   import HistoryPage from "./lib/pages/HistoryPage.svelte";
   import SearchPage from "./lib/pages/SearchPage.svelte";
+  import TranslatePage from "./lib/pages/TranslatePage.svelte";
 
   let info = $state<AppInfo | null>(null);
   let error = $state<string | null>(null);
   let page = $state<Page>("home");
   let searchPage = $state<SearchPage | null>(null);
+  let translatePage = $state<TranslatePage | null>(null);
 
   const PAGES: { page: Page; label: string; icon: string }[] = [
     { page: "home", label: "Buscar", icon: "⌕" },
+    { page: "translate", label: "Traduzir", icon: "⇄" },
     { page: "history", label: "Histórico", icon: "↺" },
     { page: "favorites", label: "Favoritos", icon: "☆" },
     { page: "settings", label: "Configurações", icon: "⚙" },
@@ -63,6 +66,21 @@
   function go(next: Page) {
     page = next;
     if (next === "home") queueMicrotask(() => searchPage?.focus());
+    if (next === "translate") queueMicrotask(() => translatePage?.focus());
+  }
+
+  // Arquivo solto fora da aba Traduzir: abre a aba com ele (e impede o
+  // navegador de abrir o arquivo no lugar do app).
+  function ondragover(e: DragEvent) {
+    if ([...(e.dataTransfer?.types ?? [])].includes("Files")) e.preventDefault();
+  }
+
+  function ondrop(e: DragEvent) {
+    const file = e.dataTransfer?.files[0];
+    if (!file) return;
+    e.preventDefault();
+    page = "translate";
+    translatePage?.openFile(file);
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -89,7 +107,7 @@
   );
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} {ondragover} {ondrop} />
 
 <div class="layout">
   <nav aria-label="Páginas">
@@ -110,7 +128,7 @@
     {/each}
   </nav>
 
-  <main>
+  <main class:wide={page === "translate"}>
     {#if error}
       <p class="error">{error}</p>
     {/if}
@@ -118,6 +136,9 @@
     {#if isTauri()}
       <div class="page" hidden={page !== "home"}>
         <SearchPage bind:this={searchPage} {hint} />
+      </div>
+      <div class="page" hidden={page !== "translate"}>
+        <TranslatePage bind:this={translatePage} />
       </div>
       {#if page === "history"}
         <HistoryPage
@@ -199,6 +220,9 @@
     max-width: 820px;
     margin: 0 auto;
     padding: 1.5rem 1.5rem 3rem;
+  }
+  main.wide {
+    max-width: 1280px;
   }
   .title {
     margin: 0 0 1rem;

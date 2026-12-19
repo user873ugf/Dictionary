@@ -31,6 +31,15 @@ Tauri 2 e Svelte 5 + TypeScript.
   Teclas no popup: `Ctrl+1`/`Ctrl+2` trocam de aba, `Ctrl+P` toca a pronúncia, `Ctrl+D` guarda
   nos favoritos, `Ctrl+L` vai para a caixa, `Alt+←` volta, `Ctrl+O` abre na janela principal e
   `Esc` fecha.
+- Aba **Traduzir** (na janela principal, abaixo de Buscar): escreva ou cole um texto, ou solte um
+  arquivo `.txt`, `.docx` ou `.pdf` (ou use **Abrir arquivo…**). A tradução aparece ao lado; o
+  idioma é detectado e o `⇄` inverte o sentido (com um texto digitado, a tradução passa para a
+  esquerda, como no DeepL). Textos longos são traduzidos em partes, com o progresso e um botão
+  **Parar**; **Salvar .txt** grava a tradução na pasta Downloads. PDF digitalizado (só imagem) não
+  tem texto para ler. Esta aba não tem atalho.
+- No verbete de um verbo, **Conjugação** abre as tabelas de todos os tempos (português: indicativo,
+  subjuntivo, imperativo e infinitivo pessoal; inglês: tempos simples e compostos com os
+  auxiliares). No inglês, os sinônimos vêm também do Open English WordNet, agrupados por sentido.
 - A pronúncia gravada vem do Wikimedia Commons: na primeira vez o áudio é baixado (precisa de
   internet) e fica no cache do app (`%LOCALAPPDATA%\io.github.user873ugf.dicionario\audio` no
   Windows); depois toca offline. Sem gravação, o app usa a voz do sistema.
@@ -55,6 +64,7 @@ crates/
   dict-core/            # idiomas, normalização de consultas e busca nos pacotes
   translate-core/       # tradutor: ct2rs (CTranslate2) + OPUS-MT, detecção de idioma, frases
   selection/            # captura do texto selecionado por sistema
+  doc-text/             # texto de arquivos .txt, .docx e .pdf para a aba Traduzir
 builder/                # CLI que gera os pacotes .sqlite (fase 2)
 data/                   # dumps e pacotes gerados (fora do Git)
 docs/                   # decisões e arquitetura
@@ -122,6 +132,20 @@ para os outros idiomas do app, sinônimos e antônimos, e um índice FTS5 sobre
 definições e exemplos. Nomes próprios e símbolos ficam de fora. O esquema está
 documentado em `crates/dict-core/src/schema.rs`.
 
+
+### Conjugação e sinônimos
+
+O `build` grava também a conjugação completa de cada verbo (tabela `verb_forms`) e, no inglês,
+os sinônimos do [Open English WordNet](https://en-word.net/) (CC BY 4.0, ~12 MB baixados do
+GitHub) na tabela `thesaurus`. Para acrescentar isso a pacotes gerados antes, sem gerar tudo de
+novo (relê o dump já baixado em `data/downloads`):
+
+```sh
+cargo run -p builder --release -- upgrade all
+```
+
+Pacotes antigos continuam funcionando: sem essas tabelas, o verbete mostra a conjugação com as
+formas que houver e avisa que pode faltar alguma.
 
 ## Dicionário inglês→português (fase 4)
 

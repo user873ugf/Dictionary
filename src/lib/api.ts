@@ -3,7 +3,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 
 export type QueryKind = "empty" | "lookup" | "sentence";
 export type Action = "translate" | "dictionary";
-export type Page = "home" | "history" | "favorites" | "settings" | "about";
+export type Page = "home" | "translate" | "history" | "favorites" | "settings" | "about";
 
 export interface Shortcuts {
   translate: string;
@@ -157,6 +157,13 @@ export interface Entry {
   synonyms: string[];
   antonyms: string[];
   translations: Translation[];
+  /** Sinônimos por sentido, do Open English WordNet (só no inglês). */
+  thesaurus: SynonymGroup[];
+}
+
+export interface SynonymGroup {
+  gloss: string | null;
+  words: string[];
 }
 
 export interface Inflection {
@@ -355,4 +362,69 @@ export function setFavorite(text: string, on: boolean): Promise<boolean> {
 /** Bytes do áudio de pronúncia (do cache ou baixado do Wikimedia Commons). */
 export function pronunciationAudio(url: string): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>("pronunciation_audio", { url });
+}
+
+// ---- Conjugação (aba Traduzir / verbete). Espelha `Conjugation` do dict-core. ----
+
+export interface VerbForm {
+  form: string;
+  tags: string[];
+}
+
+export interface Conjugation {
+  language: Language;
+  lemma: string;
+  forms: VerbForm[];
+  /** `false` num pacote antigo, sem a tabela `verb_forms`. */
+  complete: boolean;
+}
+
+export function conjugate(language: Language, lemma: string): Promise<Conjugation | null> {
+  return invoke<Conjugation | null>("conjugate", { language, lemma });
+}
+
+// ---- Arquivos da aba Traduzir. Espelha `src-tauri/src/documents.rs`. ----
+
+export type DocumentFormat = "text" | "docx" | "pdf";
+
+export interface LoadedDocument {
+  name: string;
+  format: DocumentFormat;
+  text: string;
+}
+
+/** Extensões aceitas (iguais às do crate `doc-text`). */
+export const DOCUMENT_EXTENSIONS = [
+  "txt",
+  "md",
+  "markdown",
+  "srt",
+  "vtt",
+  "csv",
+  "tsv",
+  "log",
+  "docx",
+  "pdf",
+];
+
+/** Lê o texto de um arquivo; os bytes vão direto, sem virar JSON. */
+export async function readDocument(file: File): Promise<LoadedDocument> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return invoke<LoadedDocument>("read_document", bytes, {
+    headers: { "x-file-name": encodeURIComponent(file.name) },
+  });
+}
+
+/** Salva a tradução em Downloads; resolve com o caminho do arquivo. */
+export function saveTranslation(
+  sourceName: string,
+  targetLabel: string,
+  text: string,
+): Promise<string> {
+  return invoke<string>("save_translation", { sourceName, targetLabel, text });
+}
+
+/** Idioma provável do texto, ou `null` se não der para saber. */
+export function detectLanguage(text: string): Promise<Language | null> {
+  return invoke<Language | null>("detect_language", { text });
 }

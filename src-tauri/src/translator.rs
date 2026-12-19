@@ -137,3 +137,10 @@ pub async fn translator_status(app: AppHandle) -> Result<TranslatorStatus, Strin
         .await
         .map_err(|e| e.to_string())
 }
+
+/// Idioma provável do texto (`None` se não der para saber), para a aba
+/// Traduzir mostrar o sentido antes de traduzir.
+#[tauri::command]
+pub fn detect_language(text: String) -> Option<Language> {
+    translate_core::detect::detect(&text)
+}

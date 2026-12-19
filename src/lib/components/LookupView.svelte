@@ -4,6 +4,7 @@
   import type { Entry, LookupResult } from "../api";
   import { languageName, posLabel } from "../format";
   import { entrySpoken } from "../speech";
+  import ConjugationView from "./ConjugationView.svelte";
   import SpeakButton from "./SpeakButton.svelte";
 
   interface Props {
@@ -28,9 +29,23 @@
     return [...new Set(e.translations.map((t) => t.word))].slice(0, compact ? 6 : 20);
   }
 
+  /** Sinônimos do Wiktionary (os do WordNet aparecem por sentido, abaixo). */
   function synonyms(e: Entry): string[] {
     const all = [...e.synonyms, ...e.senses.flatMap((s) => s.synonyms)];
     return [...new Set(all)].slice(0, compact ? 5 : 15);
+  }
+
+  function antonyms(e: Entry): string[] {
+    const all = [...e.antonyms, ...e.senses.flatMap((s) => s.antonyms)];
+    return [...new Set(all)].slice(0, compact ? 4 : 12);
+  }
+
+  /** Grupos do WordNet mostrados: no popup, poucos e curtos. */
+  function thesaurus(e: Entry) {
+    return (e.thesaurus ?? []).slice(0, compact ? 3 : 12).map((g) => ({
+      gloss: g.gloss,
+      words: g.words.slice(0, compact ? 5 : 12),
+    }));
   }
 </script>
 
@@ -112,11 +127,42 @@
           </p>
         {/if}
 
+        {#if thesaurus(e).length > 0}
+          <div class="thesaurus">
+            <span class="label">{synonyms(e).length > 0 ? "Mais sinônimos, por sentido:" : "Sinônimos, por sentido:"}</span>
+            <ul>
+              {#each thesaurus(e) as g, gi (gi)}
+                <li>
+                  {#each g.words as w, i (w)}
+                    {#if i > 0},{/if}
+                    <button type="button" class="link" onclick={() => onword?.(w)}>{w}</button>
+                  {/each}
+                  {#if g.gloss}<span class="gloss">({g.gloss})</span>{/if}
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
+
+        {#if antonyms(e).length > 0}
+          <p class="rel">
+            <span class="label">Antônimos:</span>
+            {#each antonyms(e) as w, i (w)}
+              {#if i > 0},{/if}
+              <button type="button" class="link" onclick={() => onword?.(w)}>{w}</button>
+            {/each}
+          </p>
+        {/if}
+
         {#if translations(e).length > 0}
           <p class="rel">
             <span class="label">{r.language === "en" ? "Em português:" : "Em inglês:"}</span>
             {translations(e).join(", ")}
           </p>
+        {/if}
+
+        {#if e.pos === "verb"}
+          <ConjugationView language={r.language} lemma={e.word} {compact} />
         {/if}
 
         {#if !compact && e.etymology}
@@ -194,6 +240,23 @@
   }
   .label {
     opacity: 0.65;
+  }
+  .thesaurus {
+    margin: 0.35rem 0 0;
+    font-size: 0.9rem;
+  }
+  .thesaurus ul {
+    margin: 0.15rem 0 0;
+    padding-left: 1.1rem;
+  }
+  .thesaurus li {
+    margin: 0.1rem 0;
+    line-height: 1.4;
+  }
+  .gloss {
+    opacity: 0.6;
+    font-size: 0.92em;
+    margin-left: 0.25rem;
   }
   .note {
     margin: 0.3rem 0 0;

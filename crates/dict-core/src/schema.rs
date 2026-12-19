@@ -22,6 +22,17 @@
 //! - `senses_fts`: índice FTS5 sem conteúdo sobre definições e exemplos;
 //!   o `rowid` é o `senses.id`.
 //!
+//! Tabelas opcionais ([`EXTRAS_SQL`]), que o app usa quando existem e
+//! ignora em pacotes antigos (por isso não mudam [`SCHEMA_VERSION`]):
+//!
+//! - `verb_forms`: a conjugação completa de cada verbo, na ordem da tabela
+//!   do Wiktionary e com as tags de cada forma. Diferente de `forms`, guarda
+//!   a mesma forma várias vezes quando ela ocupa várias casas ("faça" é
+//!   presente do subjuntivo na 1.ª e na 3.ª pessoa) e também as iguais ao
+//!   infinitivo.
+//! - `thesaurus`: grupos de sinônimos por sentido (os *synsets* do Open
+//!   English WordNet), com uma definição curta de cada grupo.
+//!
 //! O esquema dos pacotes bilíngues (`en-pt.sqlite`) é outro:
 //! [`BILINGUAL_SCHEMA_SQL`].
 //!
@@ -119,6 +130,28 @@ CREATE INDEX translations_word ON translations(lang, word);
 CREATE INDEX relations_entry ON relations(entry_id);
 CREATE INDEX pronunciations_entry ON pronunciations(entry_id);
 CREATE INDEX forms_lemma ON forms(lemma);
+"#;
+
+/// Tabelas opcionais de um pacote monolíngue (veja o começo do módulo).
+/// `IF NOT EXISTS` deixa o `builder upgrade` acrescentá-las a um pacote
+/// antigo.
+pub const EXTRAS_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS verb_forms (
+    lemma    TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    form     TEXT NOT NULL,
+    tags     TEXT
+);
+CREATE INDEX IF NOT EXISTS verb_forms_lemma ON verb_forms(lemma, position);
+
+CREATE TABLE IF NOT EXISTS thesaurus (
+    word_key TEXT NOT NULL,
+    pos      TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    gloss    TEXT,
+    words    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS thesaurus_word ON thesaurus(word_key, pos, position);
 "#;
 
 /// Versão do esquema dos pacotes bilíngues (`en-pt.sqlite`), gravada em

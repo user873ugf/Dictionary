@@ -29,6 +29,8 @@ fn usage() -> String {
          download    baixa os dumps (kaikki.org, Tatoeba, OPUS) para <dados>/downloads\n  \
          build       baixa (se faltar) e gera <dados>/<idioma>.sqlite; en-pt gera o\n              \
          bilíngue a partir de en.sqlite, pt.sqlite e dos corpora\n  \
+         upgrade     acrescenta a um pacote já gerado a conjugação completa dos\n              \
+         verbos e, no inglês, os sinônimos do WordNet (sem gerar tudo de novo)\n  \
          validate    confere um pacote gerado com palavras conhecidas\n  \
          lookup      consulta palavras nos pacotes gerados e mostra o tempo\n  \
          complete    autocompletar: palavras que começam com o texto\n  \
@@ -165,10 +167,22 @@ fn build(args: &Args, lang: Language) -> Result<bool> {
     let out = pack_path(&args.data_dir, lang);
     println!("  gerando {}...", out.display());
     let s = pack::build(&input, &out, lang, &source)?;
+    if lang == Language::En
+        && let Err(e) = add_wordnet(args, &out)
+    {
+        println!("  aviso: sem os sinônimos do WordNet ({e:#}); rode `upgrade en` depois");
+    }
     let size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
     println!(
-        "  pronto: {} verbetes, {} acepções, {} exemplos, {} flexões, {} pronúncias, {} traduções, {} sinônimos/antônimos",
-        s.entries, s.senses, s.examples, s.forms, s.pronunciations, s.translations, s.relations
+        "  pronto: {} verbetes, {} acepções, {} exemplos, {} flexões, {} formas verbais, {} pronúncias, {} traduções, {} sinônimos/antônimos",
+        s.entries,
+        s.senses,
+        s.examples,
+        s.forms,
+        s.verb_forms,
+        s.pronunciations,
+        s.translations,
+        s.relations
     );
     if s.bad_lines > 0 {
         println!("  {} linhas ilegíveis foram puladas", s.bad_lines);
@@ -188,6 +202,56 @@ fn build(args: &Args, lang: Language) -> Result<bool> {
     );
     // Com --input (amostra) não exige o mínimo de verbetes.
     validate_pack(&out, lang, args.input.is_none())
+}
+
+/// Baixa o Open English WordNet (se faltar) e grava os sinônimos por
+/// sentido no pacote inglês.
+fn add_wordnet(args: &Args, pack: &Path) -> Result<()> {
+    let t = Instant::now();
+    println!("  sinônimos do Open English WordNet:");
+    let d = builder::wordnet::download(&args.data_dir.join("downloads"), args.force)?;
+    let thesaurus = builder::wordnet::parse_file(&d.path)?;
+    let mut conn = Connection::open(pack)?;
+    let n = builder::wordnet::write(&mut conn, &thesaurus)?;
+    println!(
+        "  {n} grupos de sinônimos para {} palavras em {:.1} s",
+        thesaurus.words.len(),
+        t.elapsed().as_secs_f64()
+    );
+    Ok(())
+}
+
+/// `upgrade`: acrescenta a conjugação completa (e, no inglês, o WordNet) a
+/// um pacote já gerado, relendo o dump baixado.
+fn upgrade(args: &Args, lang: Language) -> Result<bool> {
+    let start = Instant::now();
+    println!("== {} ({}) ==", lang.name_pt(), lang.code());
+    let out = pack_path(&args.data_dir, lang);
+    if !out.is_file() {
+        bail!(
+            "{} não existe; gere com `cargo run -p builder --release -- build {}`",
+            out.display(),
+            lang.code()
+        );
+    }
+    let input = match &args.input {
+        Some(p) => p.clone(),
+        None => sources::download(&args.data_dir.join("downloads"), lang, args.force)?.path,
+    };
+    println!("  lendo os verbos de {}...", input.display());
+    let mut conn = Connection::open(&out)?;
+    let n = pack::upgrade_verb_forms(&mut conn, pack::open_jsonl(&input)?, lang)?;
+    println!("  {n} formas verbais gravadas");
+    drop(conn);
+    if lang == Language::En {
+        add_wordnet(args, &out)?;
+    }
+    println!(
+        "  {} atualizado em {:.0} s",
+        out.display(),
+        start.elapsed().as_secs_f64()
+    );
+    Ok(true)
 }
 
 fn bilingual_path(data_dir: &Path) -> PathBuf {
@@ -440,6 +504,13 @@ fn run(args: &Args) -> Result<bool> {
             }
             if args.bilingual {
                 ok &= build_bilingual(args)?;
+            }
+            Ok(ok)
+        }
+        "upgrade" => {
+            let mut ok = true;
+            for &lang in &args.langs {
+                ok &= upgrade(args, lang)?;
             }
             Ok(ok)
         }
