@@ -10,6 +10,7 @@
     type Settings,
     type SettingsView,
   } from "../api";
+  import { parseAppList } from "../monitor";
   import McpConnect from "./McpConnect.svelte";
   import ShortcutInput from "./ShortcutInput.svelte";
 
@@ -51,6 +52,12 @@
     // Pelo menos um idioma fica ligado.
     if (next.length === 0) return;
     draft.grammar.languages = WRITING_LANGUAGES.map((l) => l.code).filter((c) => next.includes(c));
+    saved = null;
+  }
+
+  function setExcludedApps(text: string) {
+    if (!draft) return;
+    draft.monitor.excluded_apps = parseAppList(text);
     saved = null;
   }
 
@@ -248,6 +255,37 @@
   </section>
 
   <section class="card">
+    <h2>Corretor no PC inteiro</h2>
+    {#if view && view.os !== "windows"}
+      <p class="help">Por enquanto só funciona no Windows.</p>
+    {/if}
+    <label class="toggle">
+      <input type="checkbox" bind:checked={draft.monitor.enabled} onchange={() => (saved = null)} />
+      Acompanhar o que eu escrevo em qualquer app e apontar os erros
+    </label>
+    <p class="help after">
+      O app lê só o campo em que você está digitando (pela acessibilidade do Windows), quando você
+      para de digitar, e corrige cada frase no idioma dela. Não é um registro de teclas: o texto fica
+      só na memória durante a verificação e é descartado; nada vai para o disco nem sai do
+      computador. Campos de senha e de cartão ou código nunca são lidos. Dá para pausar pelo ícone
+      da bandeja. Nesta versão os erros aparecem no modo de teste da aba Corrigir.
+    </p>
+    <label class="block">
+      Apps que nunca são lidos (um por linha, nome do executável)
+      <textarea
+        rows="4"
+        spellcheck="false"
+        value={draft.monitor.excluded_apps.join("\n")}
+        onchange={(e) => setExcludedApps(e.currentTarget.value)}
+      ></textarea>
+    </label>
+    <p class="help after">
+      Já vêm os gerenciadores de senhas. Para achar o nome de um app, abra-o com o modo de teste
+      ligado: o nome aparece na aba Corrigir (ex.: <code>WhatsApp.exe</code>, <code>chrome.exe</code>).
+    </p>
+  </section>
+
+  <section class="card">
     <h2>Claude e assistentes (MCP)</h2>
     <p class="help">
       Deixa o Claude Desktop (e outros assistentes com MCP) usar o app: “cria flashcards com os erros
@@ -335,6 +373,15 @@
   }
   .spaced {
     margin-top: 0.8rem;
+  }
+  .block {
+    display: grid;
+    gap: 0.3rem;
+    margin-top: 1rem;
+  }
+  .block textarea {
+    font: inherit;
+    font-family: monospace;
   }
   .sub {
     font-size: 1rem;

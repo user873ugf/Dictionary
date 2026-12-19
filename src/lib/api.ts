@@ -20,6 +20,15 @@ export interface GrammarSettings {
   languages: string[];
 }
 
+/** Corretor no PC inteiro (fase 8B). */
+export interface MonitorSettings {
+  enabled: boolean;
+  /** Executáveis que nunca são lidos ("KeePass.exe"). */
+  excluded_apps: string[];
+  /** Tempo parado antes de verificar (ms). */
+  idle_ms: number;
+}
+
 export interface Settings {
   shortcuts: Shortcuts;
   target_language: string;
@@ -28,6 +37,7 @@ export interface Settings {
   autostart: boolean;
   save_history: boolean;
   grammar: GrammarSettings;
+  monitor: MonitorSettings;
   /** Servidor MCP para o Claude Desktop e outros assistentes. */
   mcp: McpAccess;
 }

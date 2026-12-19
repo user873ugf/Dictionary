@@ -1,0 +1,425 @@
+//! Leitura do campo de texto em foco, para o corretor que acompanha a
+//! digitação em qualquer app (fase 8B).
+//!
+//! Regras de segurança, todas aplicadas aqui, antes de o texto sair desta
+//! crate:
+//!
+//! - não é um registro de teclas: o app só pergunta ao sistema, de tempos em
+//!   tempos, qual campo está em foco e o que está escrito nele (UI Automation
+//!   no Windows). Nada é gravado no disco;
+//! - campos de senha ([`Skip::Password`]) e campos cujo nome indica cartão,
+//!   código de verificação ou senha ([`Skip::Sensitive`]) não têm o texto
+//!   lido, nem por um instante;
+//! - apps da lista de excluídos ([`Policy::excluded_apps`]) e o próprio app
+//!   são conferidos pelo nome do processo antes de qualquer leitura;
+//! - só campos editáveis: a página de um site ou um documento somente
+//!   leitura não são lidos ([`Skip::ReadOnly`], [`Skip::NotEditable`]).
+//!
+//! [`Watcher`] decide quando verificar: depois que o texto do campo para de
+//! mudar por um tempo ([`Watcher::idle`]), e só se ele mudou desde a última
+//! verificação. Ele guarda um hash do texto, não o texto.
+
+#[cfg(windows)]
+mod windows;
+
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+
+/// Maior texto lido de um campo. Campos maiores (um documento inteiro do
+/// Word) ficam de fora por enquanto ([`Skip::TooLong`]).
+pub const MAX_CHARS: usize = 10_000;
+
+/// O que o leitor pode e não pode ler.
+#[derive(Debug, Clone, Default)]
+pub struct Policy {
+    /// Processos que nunca são lidos ("keepass.exe"), sem diferenciar
+    /// maiúsculas e com ou sem o ".exe".
+    pub excluded_apps: Vec<String>,
+    /// Processo do próprio app (as janelas dele não são corrigidas).
+    pub own_pid: u32,
+    pub max_chars: usize,
+}
+
+/// App dono do campo em foco.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AppInfo {
+    /// Nome do executável ("WhatsApp.exe").
+    pub process: String,
+    pub pid: u32,
+}
+
+/// Retângulo na tela, em pixels físicos.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Rect {
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// Campo editável em foco, com o texto. O texto só existe em memória.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Field {
+    pub app: AppInfo,
+    /// Identifica o campo enquanto ele existe (para saber se o foco mudou).
+    pub key: FieldKey,
+    /// Tipo de controle, para o modo de teste ("Edit", "Document").
+    pub control: &'static str,
+    pub bounds: Rect,
+    pub text: String,
+}
+
+/// Identidade de um campo: processo, janela e controle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct FieldKey {
+    pub pid: u32,
+    pub window: isize,
+    pub control: i32,
+    pub runtime: u64,
+}
+
+/// Por que o campo em foco não foi lido.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Skip {
+    /// Campo de senha.
+    Password,
+    /// Nome ou id do campo indica cartão, CVV, código, PIN ou senha.
+    Sensitive,
+    /// App na lista de excluídos.
+    ExcludedApp,
+    /// O próprio Dicionário.
+    OwnApp,
+    /// Campo somente leitura (a página de um site, um documento aberto
+    /// para leitura).
+    ReadOnly,
+    /// O elemento em foco não é um campo de texto (um botão, uma lista).
+    NotEditable,
+    /// É um campo de texto, mas o app não expõe o conteúdo ao sistema
+    /// (alguns apps em Electron, jogos, terminais).
+    NoText,
+    /// Texto maior que [`Policy::max_chars`].
+    TooLong,
+}
+
+impl Skip {
+    /// Explicação para o modo de teste.
+    pub fn describe(self) -> &'static str {
+        match self {
+            Skip::Password => "campo de senha: não é lido",
+            Skip::Sensitive => "campo de cartão, código ou senha: não é lido",
+            Skip::ExcludedApp => "app na lista de excluídos",
+            Skip::OwnApp => "janela do próprio Dicionário",
+            Skip::ReadOnly => "texto somente leitura (não é um campo de digitação)",
+            Skip::NotEditable => "o foco não está num campo de texto",
+            Skip::NoText => "este app não expõe o texto ao Windows",
+            Skip::TooLong => "texto grande demais",
+        }
+    }
+}
+
+/// Resultado de uma leitura.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Focus {
+    /// Nada em foco (área de trabalho, janela minimizada).
+    Nothing,
+    Field(Field),
+    Skipped {
+        app: Option<AppInfo>,
+        reason: Skip,
+    },
+}
+
+/// O sistema atual tem leitor do campo em foco.
+pub fn supported() -> bool {
+    cfg!(windows)
+}
+
+/// Leitor do campo em foco. Crie e use numa thread só (no Windows ele
+/// segura a conexão COM com a UI Automation dessa thread).
+pub struct Reader {
+    #[cfg(windows)]
+    inner: windows::Reader,
+}
+
+impl Reader {
+    /// Em sistemas sem leitor, devolve `Err` com a explicação.
+    pub fn new() -> Result<Reader, String> {
+        #[cfg(windows)]
+        {
+            Ok(Reader {
+                inner: windows::Reader::new()?,
+            })
+        }
+        #[cfg(not(windows))]
+        {
+            Err("O corretor no PC inteiro só funciona no Windows por enquanto.".into())
+        }
+    }
+
+    /// Lê o campo em foco seguindo a política. Bloqueante (até ~1 s com apps
+    /// que não respondem): chame fora da thread da interface.
+    pub fn read(&self, policy: &Policy) -> Result<Focus, String> {
+        #[cfg(windows)]
+        {
+            self.inner.read(policy)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = policy;
+            Err("sem leitor neste sistema".into())
+        }
+    }
+}
+
+/// Nome do processo sem caminho, sem ".exe" e em minúsculas.
+pub fn process_key(name: &str) -> String {
+    let base = name.rsplit(['\\', '/']).next().unwrap_or(name).trim();
+    let lower = base.to_lowercase();
+    lower.strip_suffix(".exe").unwrap_or(&lower).to_string()
+}
+
+/// O processo está na lista de excluídos.
+pub fn is_excluded(process: &str, excluded: &[String]) -> bool {
+    let key = process_key(process);
+    !key.is_empty() && excluded.iter().any(|e| process_key(e) == key)
+}
+
+/// Apps excluídos por padrão: gerenciadores de senhas.
+pub const DEFAULT_EXCLUDED_APPS: &[&str] = &[
+    "1Password.exe",
+    "Bitwarden.exe",
+    "Dashlane.exe",
+    "KeePass.exe",
+    "KeePassXC.exe",
+    "LastPass.exe",
+    "ProtonPass.exe",
+];
+
+/// Pedaços de nome ou id de campo que indicam dado sensível. Comparados sem
+/// acento e em minúsculas, dentro do texto todo ("cc-number", "Número do
+/// cartão", "verification code").
+const SENSITIVE_HINTS: &[&str] = &[
+    "password",
+    "passwd",
+    "senha",
+    "contrasena",
+    "passcode",
+    "pin",
+    "cvv",
+    "cvc",
+    "csc",
+    "card number",
+    "cardnumber",
+    "card-number",
+    "cc-number",
+    "ccnumber",
+    "cc-csc",
+    "cc-exp",
+    "credit card",
+    "cartao",
+    "tarjeta",
+    "security code",
+    "codigo de seguranca",
+    "verification code",
+    "codigo de verificacao",
+    "one-time",
+    "one time code",
+    "otp",
+    "2fa",
+    "token",
+    "iban",
+    "cpf",
+    "ssn",
+    "social security",
+];
+
+fn fold_ascii(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'ê' | 'è' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            c => c,
+        })
+        .collect()
+}
+
+/// O nome, o id ou a dica do campo indicam senha, cartão ou código. Palavras
+/// curtas ("pin", "otp", "cpf") só contam inteiras, para "spinner" ou
+/// "Opinião" não caírem aqui.
+pub fn is_sensitive_name(labels: &[&str]) -> bool {
+    labels.iter().any(|label| {
+        let text = fold_ascii(&label.to_lowercase());
+        SENSITIVE_HINTS.iter().any(|hint| {
+            if hint.len() > 4 {
+                text.contains(hint)
+            } else {
+                text.split(|c: char| !c.is_alphanumeric())
+                    .any(|w| w == *hint)
+            }
+        })
+    })
+}
+
+/// Hash do texto (para o [`Watcher`] saber se mudou sem guardar o texto).
+pub fn text_hash(text: &str) -> u64 {
+    let mut h = DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
+}
+
+/// Decide quando verificar o campo em foco: quando o texto fica parado por
+/// [`Watcher::idle`] depois de mudar, uma vez por versão do texto.
+#[derive(Debug, Clone)]
+pub struct Watcher {
+    pub idle: Duration,
+    /// Campo e texto da última leitura, e desde quando estão assim.
+    current: Option<(FieldKey, u64, Instant)>,
+    /// Campo e texto da última verificação.
+    checked: Option<(FieldKey, u64)>,
+}
+
+impl Watcher {
+    pub fn new(idle: Duration) -> Watcher {
+        Watcher {
+            idle,
+            current: None,
+            checked: None,
+        }
+    }
+
+    /// Registra uma leitura. Devolve `true` quando é hora de verificar.
+    pub fn observe(&mut self, key: FieldKey, hash: u64, now: Instant) -> bool {
+        match self.current {
+            Some((k, h, since)) if k == key && h == hash => {
+                if now.duration_since(since) >= self.idle && self.checked != Some((key, hash)) {
+                    self.checked = Some((key, hash));
+                    return true;
+                }
+                false
+            }
+            _ => {
+                self.current = Some((key, hash, now));
+                false
+            }
+        }
+    }
+
+    /// O foco saiu de um campo de texto: a próxima volta a ele conta como
+    /// mudança (e o texto é verificado de novo se tiver mudado).
+    pub fn forget(&mut self) {
+        self.current = None;
+    }
+
+    /// Esquece também a última verificação (ao mudar as configurações).
+    pub fn reset(&mut self) {
+        self.current = None;
+        self.checked = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn process_names_compare_without_path_case_or_exe() {
+        assert_eq!(
+            process_key(r"C:\Program Files\KeePass\KeePass.EXE"),
+            "keepass"
+        );
+        assert_eq!(process_key("chrome"), "chrome");
+        let list = vec!["KeePass.exe".to_string(), "banco".to_string()];
+        assert!(is_excluded("keepass.exe", &list));
+        assert!(is_excluded(r"D:\apps\Banco.exe", &list));
+        assert!(!is_excluded("chrome.exe", &list));
+        assert!(!is_excluded("", &list));
+    }
+
+    #[test]
+    fn sensitive_field_names() {
+        for label in [
+            "Password",
+            "Senha",
+            "Número do cartão",
+            "cc-number",
+            "CVV",
+            "Código de segurança",
+            "Enter the verification code",
+            "PIN",
+            "otp-input",
+            "CPF",
+        ] {
+            assert!(is_sensitive_name(&[label]), "{label}");
+        }
+        for label in [
+            "Mensagem",
+            "Type a message",
+            "Opinião",
+            "spinner",
+            "Search",
+            "Pinterest",
+            "",
+        ] {
+            assert!(!is_sensitive_name(&[label]), "{label}");
+        }
+        assert!(is_sensitive_name(&["Mensagem", "txtSenha"]));
+    }
+
+    #[test]
+    fn skip_reasons_serialize_in_snake_case() {
+        assert_eq!(
+            serde_json::to_string(&Skip::ExcludedApp).unwrap(),
+            r#""excluded_app""#
+        );
+        assert!(!Skip::NoText.describe().is_empty());
+    }
+
+    #[test]
+    fn watcher_checks_after_the_text_stops_changing() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let key = FieldKey {
+            pid: 1,
+            window: 2,
+            control: 3,
+            runtime: 4,
+        };
+        let mut w = Watcher::new(Duration::from_millis(1000));
+        assert!(!w.observe(key, 10, ms(0)));
+        assert!(!w.observe(key, 11, ms(400))); // ainda digitando
+        assert!(!w.observe(key, 11, ms(1000)));
+        assert!(w.observe(key, 11, ms(1400))); // parado por 1 s
+        assert!(!w.observe(key, 11, ms(3000))); // já verificado
+        // Outro campo com o mesmo texto conta como novo.
+        let other = FieldKey { control: 9, ..key };
+        assert!(!w.observe(other, 11, ms(3100)));
+        assert!(w.observe(other, 11, ms(4200)));
+        // Sai e volta ao mesmo campo sem mudar nada: não verifica de novo...
+        w.forget();
+        assert!(!w.observe(other, 11, ms(5000)));
+        assert!(!w.observe(other, 11, ms(6500)));
+        // ...a não ser que as configurações mudem.
+        w.reset();
+        assert!(!w.observe(other, 11, ms(7000)));
+        assert!(w.observe(other, 11, ms(8000)));
+        // Outro campo verificado antes volta a ser verificado (os erros dele
+        // precisam aparecer de novo).
+        assert!(!w.observe(key, 11, ms(8100)));
+        assert!(w.observe(key, 11, ms(9200)));
+    }
+
+    #[test]
+    fn hash_changes_with_the_text() {
+        assert_eq!(text_hash("oi"), text_hash("oi"));
+        assert_ne!(text_hash("oi"), text_hash("oi!"));
+    }
+}

@@ -46,3 +46,14 @@ Observações:
 - Palavras estrangeiras são conferidas só para erros de ortografia de uma palavra, e só nos
   dicionários dos idiomas ligados. Uma palavra que é a forma sem acento de outra do próprio idioma
   ("nao") continua erro, mesmo que exista em outro.
+
+## Leitura do campo em foco (fase 8B)
+
+- Leitura por consulta (a cada 0,4 s, `GetFocusedElement`) em vez de eventos da UI Automation: é
+  simples, não precisa de uma thread com fila de mensagens e só pergunta o campo em foco. Não há
+  gancho de teclado.
+- O texto só é lido de controles editáveis: `Edit`, ou um controle com TextPattern cujo texto diz
+  explicitamente "não é somente leitura" (Word, campos `contenteditable` do navegador). Na dúvida,
+  não lê. Campos de senha também ficam de fora quando o app não responde se o campo é de senha.
+- A verificação usa o modo estrito da detecção de idioma (sem palpite para frase curta sozinha).
+- Nesta fase nada vai para o histórico. A 8C grava só o erro (palavra, tipo, regra, correção).
