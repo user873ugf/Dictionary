@@ -10,6 +10,7 @@ publish = false
 anyhow = "1"
 bzip2 = "0.6"
 dict-core.workspace = true
+grammar-core.workspace = true
 flate2 = "1"
 quick-xml = "0.37"
 rusqlite.workspace = true

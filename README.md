@@ -21,6 +21,8 @@ Tauri 2 e Svelte 5 + TypeScript.
 
 ## Uso
 
+- `Ctrl+Alt+G`: corrigir o texto selecionado (corretor offline, veja abaixo). O popup mostra os
+  erros sublinhados com as sugestões; "Abrir em Corrigir" leva o texto para a aba Corrigir.
 - `Ctrl+Alt+T`: traduzir o texto selecionado. Palavras e expressões curtas abrem o verbete
   bilíngue; frases vão para o tradutor, que detecta se o texto está em inglês ou em português
   (o botão ⇄ traduz no sentido contrário). `Ctrl+Alt+D`: abrir no dicionário.
@@ -235,6 +237,40 @@ thread ao iniciar. O texto é dividido em frases, traduzidas em lote, e as quebr
 mantidas. O sentido da tradução vem de uma detecção simples de idioma (palavras frequentes e
 acentos): texto em português vai para o inglês, o resto vai para o português. Com os dois
 modelos carregados o app usa cerca de 400 MB de memória a mais.
+
+## Corretor de texto (função 3)
+
+A aba **Corrigir** e o atalho `Ctrl+Alt+G` usam o [LanguageTool](https://languagetool.org/)
+6.6 (LGPL 2.1), que roda como um servidor local em Java, só em `127.0.0.1` e sem internet. Ele
+cobre português e inglês e mais de 20 outros idiomas, com o idioma detectado sozinho ou escolhido
+na aba. Os erros vêm separados por tipo, cada um com uma cor e um filtro: ortografia,
+gramática (concordância, regência, crase, conjugação, artigos), pontuação, tipografia
+(espaços, aspas, maiúsculas), confusões (mas/mais, there/their) e estilo (repetição,
+redundância). Ao corrigir inglês, o app avisa o LanguageTool de que você fala português, o que
+liga as regras de falsos amigos.
+
+- Clicar numa sugestão aplica a correção; "Aplicar todas" aplica a primeira de cada erro mostrado.
+- "Ver no dicionário" abre a palavra marcada (ou a sugestão) na busca.
+- "Adicionar ao dicionário pessoal" e "Desligar regra" valem para as próximas verificações; a
+  lista fica em `grammar.json` na pasta de dados do app e pode ser editada na aba.
+- Cada erro das verificações entra uma vez no histórico (tipo correção), com a sugestão aceita.
+  A aba mostra o histórico de erros, e eles aparecem nas Estatísticas.
+- Em **Configurações**: abrir o corretor junto com o app, modo rigoroso (mais regras de estilo)
+  e as variantes usadas na detecção (pt-BR/pt-PT, en-US/en-GB…).
+
+O pacote é opcional (~310 MB): o botão "Baixar o corretor" da aba Corrigir baixa o LanguageTool e
+um Java só para ele (Eclipse Temurin 21, conferido pelo SHA-256 do Adoptium) para
+`languagetool/` na pasta de dados do app. Pelo terminal, para `data/languagetool`:
+
+```sh
+cargo run -p builder --release -- languagetool            # com o Java
+cargo run -p builder --release -- languagetool --no-java  # usa o Java do sistema (17 ou mais novo)
+cargo test -p grammar-core --release -- --ignored --nocapture   # testa com o servidor de verdade
+```
+
+Com o corretor aberto, o app usa de 500 MB a 1 GB de memória a mais (o Java fica limitado a 1 GB).
+A primeira verificação de cada idioma carrega as regras; o app faz isso ao abrir o corretor.
+No Windows, o Java roda sem janela e fecha junto com o app, mesmo se o app travar.
 
 ## Decisões padrão
 

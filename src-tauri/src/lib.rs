@@ -8,6 +8,7 @@ mod audio;
 mod capture;
 mod dictionary;
 mod documents;
+mod grammar;
 mod library;
 mod popup;
 mod settings;
@@ -20,7 +21,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use settings::Settings;
-use tauri::{AppHandle, Emitter, Manager, Runtime, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, WindowEvent};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_global_shortcut::ShortcutState as KeyState;
 
@@ -36,6 +37,8 @@ pub const AUTOSTART_ARG: &str = "--autostart";
 pub enum Page {
     Home,
     Translate,
+    /// Aba Corrigir (corretor de texto).
+    Check,
     History,
     Favorites,
     Settings,
@@ -194,6 +197,14 @@ fn open_search(app: AppHandle, text: String) {
     let _ = app.emit_to("main", "search", text);
 }
 
+/// Abre a aba Corrigir da janela principal com o texto, já verificando.
+#[tauri::command]
+fn open_check(app: AppHandle, text: String) {
+    popup::hide(&app);
+    show_main(&app, Page::Check);
+    let _ = app.emit_to("main", "check-text", text);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -222,6 +233,7 @@ pub fn run() {
         .manage(CaptureState::default())
         .manage(dictionary::SharedDict::default())
         .manage(translator::SharedTranslator::default())
+        .manage(grammar::SharedGrammar::default())
         .setup(|app| {
             let handle = app.handle();
             let path = app.path().app_config_dir()?.join(settings::FILE_NAME);
@@ -235,6 +247,7 @@ pub fn run() {
             dictionary::start_loading(handle);
             translator::start_loading(handle);
             library::start_backfill(handle);
+            grammar::init(handle, loaded.grammar.start_with_app);
             tray::create(handle)?;
             let shortcuts_ok = shortcuts::apply_at_startup(handle, &loaded.shortcuts);
 
@@ -276,6 +289,7 @@ pub fn run() {
             hide_popup,
             open_main,
             open_search,
+            open_check,
             dictionary::lookup,
             dictionary::complete_word,
             dictionary::search_definitions,
@@ -298,9 +312,24 @@ pub fn run() {
             library::get_favorites,
             library::set_favorite,
             audio::pronunciation_audio,
+            grammar::grammar_check,
+            grammar::grammar_status,
+            grammar::grammar_start,
+            grammar::grammar_install,
+            grammar::grammar_cancel_install,
+            grammar::grammar_uninstall,
+            grammar::grammar_personal,
+            grammar::grammar_set_word,
+            grammar::grammar_set_rule,
         ])
-        .run(tauri::generate_context!())
-        .expect("erro ao iniciar o app");
+        .build(tauri::generate_context!())
+        .expect("erro ao iniciar o app")
+        .run(|app, event| {
+            // Fecha o servidor do corretor (Java) junto com o app.
+            if let RunEvent::Exit = event {
+                grammar::stop(app);
+            }
+        });
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@
   import { library } from "./lib/library.svelte";
   import { onTranslation } from "./lib/activity";
   import AboutPage from "./lib/pages/AboutPage.svelte";
+  import CheckPage from "./lib/pages/CheckPage.svelte";
   import FavoritesPage from "./lib/pages/FavoritesPage.svelte";
   import HistoryPage from "./lib/pages/HistoryPage.svelte";
   import SearchPage from "./lib/pages/SearchPage.svelte";
@@ -19,10 +20,12 @@
   let page = $state<Page>("home");
   let searchPage = $state<SearchPage | null>(null);
   let translatePage = $state<TranslatePage | null>(null);
+  let checkPage = $state<CheckPage | null>(null);
 
   const PAGES: { page: Page; label: string; icon: string }[] = [
     { page: "home", label: "Buscar", icon: "⌕" },
     { page: "translate", label: "Traduzir", icon: "⇄" },
+    { page: "check", label: "Corrigir", icon: "✓" },
     { page: "history", label: "Histórico", icon: "↺" },
     { page: "favorites", label: "Favoritos", icon: "☆" },
     { page: "settings", label: "Configurações", icon: "⚙" },
@@ -50,10 +53,15 @@
     });
     const unNavigate = listen<Page>("navigate", (e) => (page = e.payload));
     const unSearch = listen<string>("search", (e) => open(e.payload));
+    const unCheck = listen<string>("check-text", (e) => {
+      page = "check";
+      void checkPage?.checkNow(e.payload);
+    });
     return () => {
       void unNavigate.then((f) => f());
       void unSearch.then((f) => f());
       unTranslation();
+      void unCheck.then((f) => f());
     };
   });
 
@@ -106,7 +114,10 @@
         )} para traduzir ou ${formatShortcut(
           info.settings.shortcuts.dictionary,
           info.os,
-        )} para abrir no dicionário.`
+        )} para abrir no dicionário ou ${formatShortcut(
+          info.settings.shortcuts.check,
+          info.os,
+        )} para corrigir.`
       : undefined,
   );
 </script>
@@ -143,6 +154,14 @@
       </div>
       <div class="page" hidden={page !== "translate"}>
         <TranslatePage bind:this={translatePage} />
+      </div>
+      <!-- Também fica montada, para não perder o texto ao trocar de página. -->
+      <div class="page" hidden={page !== "check"}>
+        <CheckPage
+          bind:this={checkPage}
+          onword={open}
+          shortcut={info ? formatShortcut(info.settings.shortcuts.check, info.os) : undefined}
+        />
       </div>
       {#if page === "history"}
         <HistoryPage

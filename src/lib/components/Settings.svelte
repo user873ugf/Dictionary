@@ -22,6 +22,7 @@
   const ACTIONS: { field: Action; label: string }[] = [
     { field: "translate", label: "Traduzir seleção" },
     { field: "dictionary", label: "Abrir no dicionário" },
+    { field: "check", label: "Corrigir seleção" },
   ];
 
   $effect(() => {
@@ -145,6 +146,49 @@
     </p>
   </section>
 
+  <section class="card">
+    <h2>Corretor</h2>
+    <label class="toggle">
+      <input
+        type="checkbox"
+        bind:checked={draft.grammar.start_with_app}
+        onchange={() => (saved = null)}
+      />
+      Abrir o corretor junto com o app
+    </label>
+    <p class="help after">
+      Desligado, o corretor só abre na primeira verificação (alguns segundos a mais) e o app usa
+      menos memória até lá. Vale a partir da próxima vez que o app abrir.
+    </p>
+    <label class="toggle spaced">
+      <input type="checkbox" bind:checked={draft.grammar.picky} onchange={() => (saved = null)} />
+      Modo rigoroso (mais regras de estilo e tipografia)
+    </label>
+    <div class="variants">
+      <label>
+        Português
+        <select bind:value={draft.grammar.portuguese_variant} onchange={() => (saved = null)}>
+          <option value="pt-BR">Brasil</option>
+          <option value="pt-PT">Portugal</option>
+          <option value="pt-AO">Angola</option>
+          <option value="pt-MZ">Moçambique</option>
+        </select>
+      </label>
+      <label>
+        Inglês
+        <select bind:value={draft.grammar.english_variant} onchange={() => (saved = null)}>
+          <option value="en-US">Estados Unidos</option>
+          <option value="en-GB">Reino Unido</option>
+          <option value="en-CA">Canadá</option>
+          <option value="en-AU">Austrália</option>
+          <option value="en-NZ">Nova Zelândia</option>
+          <option value="en-ZA">África do Sul</option>
+        </select>
+      </label>
+    </div>
+    <p class="help after">Variantes usadas quando o idioma do texto é detectado.</p>
+  </section>
+
   <div class="actions">
     <button type="button" class="secondary" onclick={restoreDefaults}>Restaurar atalhos padrão</button>
     <button
@@ -206,6 +250,18 @@
     align-items: center;
     gap: 0.6rem;
     cursor: pointer;
+  }
+  .spaced {
+    margin-top: 0.8rem;
+  }
+  .variants {
+    display: flex;
+    gap: 1.5rem;
+    margin-top: 0.8rem;
+  }
+  .variants select {
+    font: inherit;
+    margin-left: 0.4rem;
   }
   .toggle + .issue {
     margin-left: 0;
