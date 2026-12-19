@@ -16,6 +16,8 @@ export interface GrammarSettings {
   picky: boolean;
   portuguese_variant: string;
   english_variant: string;
+  /** Idiomas em que o usuário escreve ("pt", "en", "es", "fr", "de", "it"). */
+  languages: string[];
 }
 
 export interface Settings {

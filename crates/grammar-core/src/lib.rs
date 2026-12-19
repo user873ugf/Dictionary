@@ -4,14 +4,17 @@
 //! um servidor local em Java: [`install`] baixa o pacote (LanguageTool e um
 //! Java próprio), [`server`] abre o processo e conversa com ele e [`model`]
 //! converte a resposta para o formato do app, com os erros separados por
-//! tipo ([`Category`]).
+//! tipo ([`Category`]). [`multi`] verifica um texto com vários idiomas
+//! frase por frase, cada uma no idioma dela.
 
 pub mod install;
 pub mod model;
+pub mod multi;
 pub mod server;
 
 pub use install::{Install, InstallOptions, Progress, Step, find_install};
 pub use model::{Category, CheckResult, Issue, LanguageInfo};
+pub use multi::{LangSpan, check_by_sentence, without_foreign_words};
 pub use server::{CheckRequest, Server};
 
 /// Chave de comparação do dicionário pessoal: sem espaços nas pontas e em
@@ -53,6 +56,7 @@ mod tests {
             issue_type: String::new(),
             sentence: String::new(),
             urls: vec![],
+            language: "pt-BR".into(),
         }
     }
 
@@ -63,6 +67,7 @@ mod tests {
             language_name: String::new(),
             detected: true,
             incomplete: false,
+            spans: vec![],
             issues: vec![
                 issue("Tauri", Category::Spelling),
                 issue("tauri", Category::Grammar),

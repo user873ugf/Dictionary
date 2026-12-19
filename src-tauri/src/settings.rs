@@ -54,6 +54,41 @@ pub struct GrammarSettings {
     pub portuguese_variant: String,
     /// Variante usada quando o texto é detectado como inglês.
     pub english_variant: String,
+    /// Idiomas em que o usuário escreve ("pt", "en", "es", "fr", "de",
+    /// "it"). O corretor detecta o idioma de cada frase entre estes, e uma
+    /// palavra de um deles no meio de outro ("deploy" num texto em
+    /// português) não é marcada se estiver no dicionário.
+    pub languages: Vec<String>,
+}
+
+impl GrammarSettings {
+    /// Idiomas ligados que o detector conhece (sem repetir); nenhum vira
+    /// português e inglês.
+    pub fn detect_languages(&self) -> Vec<lang_detect::Lang> {
+        let mut out: Vec<lang_detect::Lang> = Vec::new();
+        for code in &self.languages {
+            if let Some(lang) = lang_detect::Lang::from_code(code)
+                && !out.contains(&lang)
+            {
+                out.push(lang);
+            }
+        }
+        if out.is_empty() {
+            out = lang_detect::Lang::DEFAULT.to_vec();
+        }
+        out
+    }
+
+    /// Variante do LanguageTool para um idioma ("pt" → "pt-BR").
+    pub fn variant(&self, lang: lang_detect::Lang) -> String {
+        use lang_detect::Lang;
+        match lang {
+            Lang::Pt => self.portuguese_variant.clone(),
+            Lang::En => self.english_variant.clone(),
+            Lang::De => "de-DE".into(),
+            Lang::Es | Lang::Fr | Lang::It => lang.code().into(),
+        }
+    }
 }
 
 impl Default for GrammarSettings {
@@ -63,6 +98,7 @@ impl Default for GrammarSettings {
             picky: false,
             portuguese_variant: "pt-BR".into(),
             english_variant: "en-US".into(),
+            languages: vec!["pt".into(), "en".into()],
         }
     }
 }
@@ -178,6 +214,23 @@ mod tests {
         assert_eq!(s.grammar, GrammarSettings::default());
         // O MCP começa desligado.
         assert_eq!(s.mcp, mcp_core::Access::Off);
+    }
+
+    #[test]
+    fn grammar_languages_are_parsed_and_default_to_pt_en() {
+        use lang_detect::Lang;
+        let mut g = GrammarSettings::default();
+        assert_eq!(g.detect_languages(), [Lang::Pt, Lang::En]);
+        g.languages = vec!["en".into(), "xx".into(), "EN".into(), "es".into()];
+        assert_eq!(g.detect_languages(), [Lang::En, Lang::Es]);
+        g.languages.clear();
+        assert_eq!(g.detect_languages(), [Lang::Pt, Lang::En]);
+        assert_eq!(g.variant(Lang::Pt), "pt-BR");
+        assert_eq!(g.variant(Lang::De), "de-DE");
+        assert_eq!(g.variant(Lang::Fr), "fr");
+        // Arquivos antigos, sem a lista, ficam com português e inglês.
+        let old: GrammarSettings = serde_json::from_str(r#"{"picky":true}"#).unwrap();
+        assert_eq!(old.languages, ["pt", "en"]);
     }
 
     #[test]

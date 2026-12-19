@@ -27,8 +27,13 @@ serde_json.workspace = true
 dict-core.workspace = true
 translate-core.workspace = true
 grammar-core.workspace = true
+lang-detect.workspace = true
 selection.workspace = true
 doc-text.workspace = true
 history-core.workspace = true
 mcp-core.workspace = true
 flashcards-core.workspace = true
+
+[dev-dependencies]
+# Pacotes de dicionário mínimos para os testes do corretor.
+rusqlite.workspace = true
