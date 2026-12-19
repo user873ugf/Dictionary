@@ -1,33 +1,38 @@
-//! Histórico e favoritos (fase 6).
+//! Histórico, estatísticas e favoritos.
 //!
-//! Ficam em `history.json` e `favorites.json` na pasta de dados do app
-//! (`%APPDATA%\io.github.user873ugf.dicionario` no Windows). O histórico
-//! guarda as últimas consultas, sem repetir: consultar de novo uma palavra a
-//! leva para o topo. Palavras iguais com outra caixa ("Go" e "go") contam
-//! como a mesma.
+//! O histórico fica em `history.sqlite` na pasta de dados do app
+//! (`%APPDATA%\io.github.user873ugf.dicionario` no Windows), pelo crate
+//! `history-core`: buscas no dicionário, traduções (popup, busca, aba
+//! Traduzir) e erros do corretor, um evento por linha, para as Estatísticas.
+//! O `history.json` da fase 6 é importado na primeira vez e renomeado para
+//! `history.json.importado`. Os favoritos continuam em `favorites.json`.
+//!
+//! Outros módulos gravam pelo [`record`], [`record_correction`] e
+//! [`set_correction_replacement`]; a interface, pelos comandos de mesmo nome.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use history_core::Store;
+pub use history_core::{HistoryItem, Kind, NewEvent, Origin, Stats, StatsQuery};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::SettingsState;
 
-pub const HISTORY_FILE: &str = "history.json";
+pub const HISTORY_DB: &str = "history.sqlite";
+pub const LEGACY_HISTORY_FILE: &str = "history.json";
 pub const FAVORITES_FILE: &str = "favorites.json";
 
-/// Itens guardados no histórico; os mais antigos saem.
+/// Itens devolvidos pela lista do Histórico.
 pub const HISTORY_LIMIT: usize = 500;
-
-/// Textos maiores que isso (frases longas) são cortados antes de guardar.
-pub const MAX_TEXT_CHARS: usize = 300;
 
 /// Evento mandado às janelas quando o histórico ou os favoritos mudam.
 pub const CHANGED_EVENT: &str = "library-changed";
 
+/// Palavra ou frase (favoritos).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ItemKind {
@@ -37,23 +42,6 @@ pub enum ItemKind {
     Sentence,
 }
 
-/// Onde a consulta foi feita.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Origin {
-    Popup,
-    Main,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HistoryItem {
-    pub text: String,
-    pub kind: ItemKind,
-    pub origin: Origin,
-    /// Milissegundos desde 1970 (UTC).
-    pub at: u64,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Favorite {
     pub text: String,
@@ -61,23 +49,7 @@ pub struct Favorite {
     pub added: u64,
 }
 
-/// Chave de comparação: espaços colapsados e em minúsculas (igual ao
-/// `libraryKey` de `src/lib/format.ts`).
-pub fn key(text: &str) -> String {
-    text.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
-}
-
-/// Limpa o texto para guardar: espaços colapsados e no máximo `MAX_TEXT_CHARS`.
-pub fn clean(text: &str) -> String {
-    let joined = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    match joined.char_indices().nth(MAX_TEXT_CHARS) {
-        Some((i, _)) => format!("{}…", joined[..i].trim_end()),
-        None => joined,
-    }
-}
+pub use history_core::{clean, key};
 
 pub fn kind_of(text: &str) -> Option<ItemKind> {
     match dict_core::classify(text) {
@@ -85,14 +57,6 @@ pub fn kind_of(text: &str) -> Option<ItemKind> {
         dict_core::QueryKind::Lookup => Some(ItemKind::Word),
         dict_core::QueryKind::Sentence => Some(ItemKind::Sentence),
     }
-}
-
-/// Põe o item no topo, tirando a ocorrência anterior, e corta no limite.
-pub fn push_history(list: &mut Vec<HistoryItem>, item: HistoryItem, limit: usize) {
-    let k = key(&item.text);
-    list.retain(|h| key(&h.text) != k);
-    list.insert(0, item);
-    list.truncate(limit);
 }
 
 /// Liga ou desliga um favorito. Devolve se ficou favorito.
@@ -138,23 +102,44 @@ fn save<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
     fs::rename(&tmp, path)
 }
 
+/// Abre o banco e importa o `history.json` antigo, se houver.
+fn open_store(dir: &Path) -> Result<Store, String> {
+    let store = Store::open(&dir.join(HISTORY_DB)).map_err(|e| e.to_string())?;
+    let legacy = dir.join(LEGACY_HISTORY_FILE);
+    if let Ok(json) = fs::read_to_string(&legacy) {
+        store.import_legacy_json(&json).map_err(|e| e.to_string())?;
+        let _ = fs::rename(&legacy, legacy.with_extension("json.importado"));
+    }
+    Ok(store)
+}
+
 pub struct LibraryState {
     dir: PathBuf,
-    history: Mutex<Vec<HistoryItem>>,
+    /// `Err` se o banco não abriu; o app segue sem histórico.
+    store: Mutex<Result<Store, String>>,
     favorites: Mutex<Vec<Favorite>>,
 }
 
 impl LibraryState {
     pub fn open(dir: PathBuf) -> LibraryState {
+        let store = open_store(&dir);
+        if let Err(e) = &store {
+            eprintln!("histórico: {e}");
+        }
         LibraryState {
-            history: Mutex::new(load(&dir.join(HISTORY_FILE))),
+            store: Mutex::new(store),
             favorites: Mutex::new(load(&dir.join(FAVORITES_FILE))),
             dir,
         }
     }
 
-    fn save_history(&self, list: &[HistoryItem]) -> Result<(), String> {
-        save(&self.dir.join(HISTORY_FILE), &list).map_err(|e| e.to_string())
+    fn with_store<T>(
+        &self,
+        f: impl FnOnce(&Store) -> history_core::Result<T>,
+    ) -> Result<T, String> {
+        let guard = self.store.lock().unwrap();
+        let store = guard.as_ref().map_err(Clone::clone)?;
+        f(store).map_err(|e| e.to_string())
     }
 
     fn save_favorites(&self, list: &[Favorite]) -> Result<(), String> {
@@ -166,61 +151,206 @@ fn changed<R: Runtime>(app: &AppHandle<R>) {
     let _ = app.emit(CHANGED_EVENT, ());
 }
 
-#[tauri::command]
-pub fn get_history(app: AppHandle) -> Vec<HistoryItem> {
-    app.state::<LibraryState>().history.lock().unwrap().clone()
-}
-
-/// Guarda uma consulta, se o histórico estiver ligado nas configurações.
-#[tauri::command]
-pub fn record_history(app: AppHandle, text: String, origin: Origin) -> Result<(), String> {
-    let enabled = app
-        .state::<SettingsState>()
+fn history_enabled(app: &AppHandle) -> bool {
+    app.state::<SettingsState>()
         .current
         .lock()
         .unwrap()
-        .save_history;
-    let Some(kind) = kind_of(&text) else {
-        return Ok(());
-    };
-    if !enabled {
-        return Ok(());
+        .save_history
+}
+
+/// Grava um evento, se o histórico estiver ligado. Devolve o id da linha
+/// (`None` se desligado ou texto vazio). Palavras ganham lema e classe
+/// gramatical em seguida, numa tarefa que consulta o dicionário.
+pub fn record(app: &AppHandle, event: NewEvent) -> Result<Option<i64>, String> {
+    if !history_enabled(app) {
+        return Ok(None);
     }
     let state = app.state::<LibraryState>();
-    let snapshot = {
-        let mut list = state.history.lock().unwrap();
-        let item = HistoryItem {
-            text: clean(&text),
-            kind,
-            origin,
-            at: now_ms(),
+    let id = state.with_store(|s| s.record(&event, now_ms()))?;
+    changed(app);
+    if let Some(id) = id
+        && event.is_word
+        && event.kind != Kind::Correction
+    {
+        let app = app.clone();
+        let text = event.text.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Some(info) = crate::dictionary::word_info(app.clone(), text).await {
+                let state = app.state::<LibraryState>();
+                if state.with_store(|s| s.set_word_info(id, &info)).is_ok() {
+                    changed(&app);
+                }
+            }
+        });
+    }
+    Ok(id)
+}
+
+/// Completa, depois que o dicionário abre, as palavras que ficaram sem
+/// classe gramatical (o histórico importado da fase 6, por exemplo).
+pub fn start_backfill(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<LibraryState>();
+        let Ok(missing) = state.with_store(|s| s.words_missing_info(5_000)) else {
+            return;
         };
-        push_history(&mut list, item, HISTORY_LIMIT);
-        list.clone()
-    };
-    changed(&app);
-    state.save_history(&snapshot)
+        if missing.is_empty() {
+            return;
+        }
+        for (id, text) in missing {
+            let Some(info) = crate::dictionary::word_info(app.clone(), text).await else {
+                return; // sem pacotes: tenta de novo na próxima vez
+            };
+            let _ = state.with_store(|s| s.set_word_info(id, &info));
+        }
+        changed(&app);
+    });
+}
+
+/// Erro achado pelo corretor (aba Corrigir ou atalho).
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewCorrection {
+    /// "pt-BR", "en-US"...
+    pub language: String,
+    /// spelling, grammar, punctuation, typography, confused_words, style, other.
+    pub category: String,
+    pub rule_id: String,
+    /// Descrição da regra.
+    pub rule: String,
+    /// Trecho marcado.
+    pub error: String,
+    /// Frase em que o erro apareceu.
+    pub context: String,
+    /// Sugestão aceita, se houver.
+    pub replacement: Option<String>,
+    pub origin: Origin,
+}
+
+pub fn record_correction(app: &AppHandle, c: NewCorrection) -> Result<Option<i64>, String> {
+    let mut event = NewEvent::new(Kind::Correction, c.origin, c.error);
+    event.is_word = false;
+    event.lang = Some(c.language);
+    event.category = Some(c.category);
+    event.rule = Some(c.rule_id);
+    event.message = Some(c.rule);
+    event.context = Some(c.context);
+    event.result = c.replacement;
+    record(app, event)
+}
+
+/// Marca a sugestão aceita (ou `None` para desfazer) num erro já gravado.
+pub fn set_correction_replacement(
+    app: &AppHandle,
+    id: i64,
+    replacement: Option<String>,
+) -> Result<(), String> {
+    let state = app.state::<LibraryState>();
+    state.with_store(|s| s.set_result(id, replacement.as_deref()))?;
+    changed(app);
+    Ok(())
+}
+
+/// Tradução feita na aba Traduzir (texto ou arquivo).
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewTranslation {
+    pub text: String,
+    pub result: Option<String>,
+    pub source: Option<String>,
+    pub target: Option<String>,
+    pub origin: Origin,
 }
 
 #[tauri::command]
-pub fn remove_history(app: AppHandle, text: String) -> Result<(), String> {
-    let state = app.state::<LibraryState>();
-    let snapshot = {
-        let mut list = state.history.lock().unwrap();
-        let k = key(&text);
-        list.retain(|h| key(&h.text) != k);
-        list.clone()
+pub fn get_history(
+    app: AppHandle,
+    kind: Option<Kind>,
+    filter: Option<String>,
+) -> Result<Vec<HistoryItem>, String> {
+    app.state::<LibraryState>()
+        .with_store(|s| s.list(kind, filter.as_deref().unwrap_or(""), HISTORY_LIMIT))
+}
+
+/// Guarda uma consulta do popup ou da busca: `kind` diz se foi no
+/// dicionário ou na tradução (palavra no dicionário bilíngue ou frase).
+#[tauri::command]
+pub fn record_history(
+    app: AppHandle,
+    text: String,
+    origin: Origin,
+    kind: Option<Kind>,
+) -> Result<Option<i64>, String> {
+    let Some(item) = kind_of(&text) else {
+        return Ok(None);
     };
-    changed(&app);
-    state.save_history(&snapshot)
+    let is_word = item == ItemKind::Word;
+    let kind = match kind {
+        Some(Kind::Lookup) if is_word => Kind::Lookup,
+        None if is_word => Kind::Lookup,
+        _ => Kind::Translation,
+    };
+    let mut event = NewEvent::new(kind, origin, text);
+    event.is_word = is_word;
+    record(&app, event)
 }
 
 #[tauri::command]
-pub fn clear_history(app: AppHandle) -> Result<(), String> {
-    let state = app.state::<LibraryState>();
-    state.history.lock().unwrap().clear();
+pub fn record_translation(
+    app: AppHandle,
+    translation: NewTranslation,
+) -> Result<Option<i64>, String> {
+    let is_word = kind_of(&translation.text) == Some(ItemKind::Word);
+    let mut event = NewEvent::new(Kind::Translation, translation.origin, translation.text);
+    event.is_word = is_word;
+    event.result = translation.result;
+    event.lang = translation.source;
+    event.target_lang = translation.target;
+    record(&app, event)
+}
+
+/// Comandos com o mesmo nome das funções de Rust acima.
+pub mod commands {
+    use super::*;
+
+    #[tauri::command]
+    pub fn record_correction(
+        app: AppHandle,
+        correction: NewCorrection,
+    ) -> Result<Option<i64>, String> {
+        super::record_correction(&app, correction)
+    }
+
+    #[tauri::command]
+    pub fn set_correction_replacement(
+        app: AppHandle,
+        id: i64,
+        replacement: Option<String>,
+    ) -> Result<(), String> {
+        super::set_correction_replacement(&app, id, replacement)
+    }
+}
+
+/// Tira um texto do histórico (de um tipo, ou de todos).
+#[tauri::command]
+pub fn remove_history(app: AppHandle, text: String, kind: Option<Kind>) -> Result<(), String> {
+    app.state::<LibraryState>()
+        .with_store(|s| s.remove(kind, &text))?;
     changed(&app);
-    state.save_history(&[])
+    Ok(())
+}
+
+/// Apaga o histórico de um tipo, ou tudo (e as estatísticas junto).
+#[tauri::command]
+pub fn clear_history(app: AppHandle, kind: Option<Kind>) -> Result<(), String> {
+    app.state::<LibraryState>().with_store(|s| s.clear(kind))?;
+    changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_stats(app: AppHandle, query: StatsQuery) -> Result<Stats, String> {
+    app.state::<LibraryState>().with_store(|s| s.stats(&query))
 }
 
 #[tauri::command]
@@ -258,42 +388,12 @@ pub fn set_favorite(app: AppHandle, text: String, on: bool) -> Result<bool, Stri
 mod tests {
     use super::*;
 
-    fn item(text: &str, at: u64) -> HistoryItem {
-        HistoryItem {
-            text: text.into(),
-            kind: ItemKind::Word,
-            origin: Origin::Popup,
-            at,
-        }
-    }
-
     fn fav(text: &str) -> Favorite {
         Favorite {
             text: text.into(),
             kind: ItemKind::Word,
             added: 1,
         }
-    }
-
-    #[test]
-    fn history_moves_repeats_to_the_top() {
-        let mut list = Vec::new();
-        push_history(&mut list, item("go", 1), 10);
-        push_history(&mut list, item("fazer", 2), 10);
-        push_history(&mut list, item("Go", 3), 10);
-        let texts: Vec<_> = list.iter().map(|h| h.text.as_str()).collect();
-        assert_eq!(texts, ["Go", "fazer"]);
-        assert_eq!(list[0].at, 3);
-    }
-
-    #[test]
-    fn history_keeps_only_the_limit() {
-        let mut list = Vec::new();
-        for i in 0..5 {
-            push_history(&mut list, item(&format!("w{i}"), i), 3);
-        }
-        let texts: Vec<_> = list.iter().map(|h| h.text.as_str()).collect();
-        assert_eq!(texts, ["w4", "w3", "w2"]);
     }
 
     #[test]
@@ -308,16 +408,6 @@ mod tests {
     }
 
     #[test]
-    fn clean_collapses_spaces_and_cuts_long_text() {
-        assert_eq!(clean("  by \n and   large "), "by and large");
-        let long = "palavra ".repeat(100);
-        let cut = clean(&long);
-        assert!(cut.ends_with('…'));
-        assert!(cut.chars().count() <= MAX_TEXT_CHARS + 1);
-        assert_eq!(clean("ação"), "ação");
-    }
-
-    #[test]
     fn kinds_follow_the_classifier() {
         assert_eq!(kind_of("went"), Some(ItemKind::Word));
         assert_eq!(
@@ -328,14 +418,31 @@ mod tests {
     }
 
     #[test]
-    fn files_round_trip_and_survive_corruption() {
+    fn favorites_file_round_trips_and_survives_corruption() {
         let dir = std::env::temp_dir().join(format!("dicionario-lib-{}", std::process::id()));
-        let path = dir.join(HISTORY_FILE);
-        let list = vec![item("go", 1), item("fazer", 2)];
+        let path = dir.join(FAVORITES_FILE);
+        let list = vec![fav("go"), fav("fazer")];
         save(&path, &list).unwrap();
-        assert_eq!(load::<Vec<HistoryItem>>(&path), list);
+        assert_eq!(load::<Vec<Favorite>>(&path), list);
         fs::write(&path, "[{ quebrado").unwrap();
-        assert!(load::<Vec<HistoryItem>>(&path).is_empty());
+        assert!(load::<Vec<Favorite>>(&path).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn opening_imports_and_renames_the_old_history() {
+        let dir = std::env::temp_dir().join(format!("dicionario-hist-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join(LEGACY_HISTORY_FILE),
+            r#"[{"text":"went","kind":"word","origin":"popup","at":10}]"#,
+        )
+        .unwrap();
+        let store = open_store(&dir).unwrap();
+        assert_eq!(store.count().unwrap(), 1);
+        assert!(!dir.join(LEGACY_HISTORY_FILE).exists());
+        assert!(dir.join("history.json.importado").exists());
+        drop(store);
         let _ = fs::remove_dir_all(&dir);
     }
 }

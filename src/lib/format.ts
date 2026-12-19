@@ -173,3 +173,72 @@ export function sentenceWords(text: string): string[] {
   }
   return out;
 }
+
+// ---- Histórico e estatísticas ----
+
+const HISTORY_KIND_LABELS: Record<string, string> = {
+  lookup: "Dicionário",
+  translation: "Tradução",
+  correction: "Correção",
+};
+
+export function historyKindLabel(kind: string): string {
+  return HISTORY_KIND_LABELS[kind] ?? kind;
+}
+
+const ORIGIN_LABELS: Record<string, string> = {
+  popup: "atalho",
+  main: "busca",
+  translate_tab: "Traduzir",
+  file: "arquivo",
+  checker: "Corrigir",
+};
+
+export function originLabel(origin: string): string {
+  return ORIGIN_LABELS[origin] ?? origin;
+}
+
+// Categorias de erro do corretor (agrupadas a partir das do LanguageTool).
+const ERROR_CATEGORY_LABELS: Record<string, string> = {
+  spelling: "Ortografia",
+  grammar: "Gramática",
+  punctuation: "Pontuação",
+  typography: "Tipografia",
+  confused_words: "Palavras confundidas",
+  style: "Estilo",
+  other: "Outros",
+};
+
+export function errorCategoryLabel(category: string | null): string {
+  return ERROR_CATEGORY_LABELS[category ?? "other"] ?? category ?? "Outros";
+}
+
+/** Buscas e traduções recentes, sem repetir o texto e sem correções. */
+export function recentSearches<T extends { text: string; kind: string }>(
+  history: T[],
+  limit: number,
+): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const h of history) {
+    if (h.kind === "correction") continue;
+    const k = libraryKey(h.text);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(h);
+    if (out.length === limit) break;
+  }
+  return out;
+}
+
+/** "12%" de uma parte do total (0 se o total for 0). */
+export function percent(part: number, total: number): string {
+  return `${total > 0 ? Math.round((part / total) * 100) : 0}%`;
+}
+
+/** Início do período "últimos N dias" (meia-noite local), ou `null` para tudo. */
+export function periodStart(days: number | null, now: number = Date.now()): number | null {
+  if (days === null) return null;
+  const d = new Date(now);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - (days - 1)).getTime();
+}

@@ -6,15 +6,15 @@
     completeWord,
     dictionaryStatus,
     searchDefinitions,
-    recordHistory,
     type Completion,
     type DictionaryStatus,
     type Language,
     type TextHit,
   } from "../api";
   import QueryView, { type Tab, type Timing } from "../components/QueryView.svelte";
-  import { formatMicros, formatMillis, languageName, posLabel } from "../format";
+  import { formatMicros, formatMillis, languageName, posLabel, recentSearches } from "../format";
   import { library } from "../library.svelte";
+  import { ShownRecorder } from "../history";
 
   interface Props {
     /** Atalho de exemplo mostrado na tela vazia. */
@@ -63,6 +63,12 @@
     });
   }
 
+  // Histórico: grava o que está na tela, uma vez por aba (Tradução/Dicionário).
+  const recorder = new ShownRecorder("main");
+  $effect(() => {
+    if (shown) recorder.record(shown.text, shown.kind, shown.tab);
+  });
+
   function show(next: Shown, remember = true) {
     if (remember && shown && shown.text !== next.text) back = [...back, { ...shown }];
     shown = next;
@@ -71,7 +77,7 @@
     completions = [];
     completeSeq++;
     error = null;
-    void recordHistory(next.text, "main");
+    recorder.reset();
   }
 
   /** Consulta o texto (chamado também pelo histórico, favoritos e popup). */
@@ -124,6 +130,7 @@
     const prev = back[back.length - 1];
     if (!prev) return;
     back = back.slice(0, -1);
+    recorder.mark(prev.text, prev.kind, prev.tab);
     shown = prev;
     query = prev.text;
     definitions = null;
@@ -138,7 +145,7 @@
     inputEl?.focus();
   }
 
-  const recent = $derived(library.history.slice(0, 12));
+  const recent = $derived(recentSearches(library.history, 12));
 </script>
 
 <form class="search" {onsubmit}>
@@ -243,7 +250,7 @@
       <ul class="chips">
         {#each recent as h (h.text)}
           <li>
-            <button type="button" class:sentence={h.kind === "sentence"} onclick={() => search(h.text)}>
+            <button type="button" class:sentence={!h.is_word} onclick={() => search(h.text)}>
               {h.text}
             </button>
           </li>

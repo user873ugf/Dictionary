@@ -11,13 +11,13 @@
     hidePopup,
     openMain,
     openSearch,
-    recordHistory,
     type Action,
     type CaptureResult,
   } from "./lib/api";
   import QueryView, { type Tab, type Timing } from "./lib/components/QueryView.svelte";
   import { formatMicros, formatMillis, methodLabel } from "./lib/format";
   import { library } from "./lib/library.svelte";
+  import { ShownRecorder } from "./lib/history";
 
   interface Shown {
     text: string;
@@ -38,12 +38,18 @@
 
   const tabFor = (action: Action): Tab => (action === "dictionary" ? "dictionary" : "translation");
 
+  // Histórico: grava o que está na tela, uma vez por aba (Tradução/Dicionário).
+  const recorder = new ShownRecorder("popup");
+  $effect(() => {
+    if (shown) recorder.record(shown.text, shown.kind, shown.tab);
+  });
+
   function show(next: Shown, remember: boolean) {
     if (remember && shown) back = [...back, { ...shown }];
     shown = next;
     input = next.text;
     mainEl?.scrollTo(0, 0);
-    void recordHistory(next.text, "popup");
+    recorder.reset();
   }
 
   function accept(next: CaptureResult) {
@@ -78,6 +84,7 @@
     const prev = back[back.length - 1];
     if (!prev) return;
     back = back.slice(0, -1);
+    recorder.mark(prev.text, prev.kind, prev.tab);
     shown = prev;
     input = prev.text;
   }
