@@ -1,22 +1,36 @@
 <script lang="ts">
   import { listen } from "@tauri-apps/api/event";
   import {
-    classifyQuery,
+    completeWord,
+    dictionaryStatus,
     getAppInfo,
     getSettings,
     isTauri,
+    lookup,
+    searchDefinitions,
     type AppInfo,
+    type Completion,
+    type DictionaryStatus,
+    type LookupResponse,
     type Page,
-    type QueryKind,
+    type TextHit,
+    type Language,
   } from "./lib/api";
+  import LookupView from "./lib/components/LookupView.svelte";
   import Settings from "./lib/components/Settings.svelte";
-  import { formatShortcut, packFileName, queryKindLabel } from "./lib/format";
+  import { formatMicros, formatShortcut, languageName, packFileName, posLabel } from "./lib/format";
 
   let info = $state<AppInfo | null>(null);
   let error = $state<string | null>(null);
-  let query = $state("");
-  let kind = $state<QueryKind>("empty");
   let page = $state<Page>("home");
+
+  // Busca no dicionário.
+  let query = $state("");
+  let completions = $state<Completion[]>([]);
+  let result = $state<LookupResponse | null>(null);
+  let definitions = $state<{ language: Language; hits: TextHit[] }[] | null>(null);
+  let status = $state<DictionaryStatus | null>(null);
+  let searchError = $state<string | null>(null);
 
   function loadInfo() {
     getAppInfo()
@@ -43,18 +57,58 @@
   });
 
   $effect(() => {
-    const text = query;
     if (!isTauri()) return;
-    classifyQuery(text).then((value) => {
-      if (text === query) kind = value;
+    dictionaryStatus()
+      .then((s) => (status = s))
+      .catch((e) => (searchError = String(e)));
+  });
+
+  // Autocompletar enquanto digita.
+  $effect(() => {
+    const text = query.trim();
+    if (!isTauri() || text.length === 0) {
+      completions = [];
+      return;
+    }
+    completeWord(text).then((list) => {
+      if (text === query.trim()) completions = list;
     });
   });
+
+  function search(text: string) {
+    const t = text.trim();
+    if (!t) return;
+    query = t;
+    completions = [];
+    definitions = null;
+    lookup(t)
+      .then((r) => {
+        result = r;
+        status = r.status;
+        searchError = null;
+      })
+      .catch((e) => (searchError = String(e)));
+  }
+
+  function searchInDefinitions() {
+    const t = query.trim();
+    if (!t) return;
+    completions = [];
+    searchDefinitions(t)
+      .then((r) => (definitions = r))
+      .catch((e) => (searchError = String(e)));
+  }
+
+  function onsubmit(e: SubmitEvent) {
+    e.preventDefault();
+    search(query);
+  }
 </script>
 
 <main>
   <header>
     <h1>Dicionário</h1>
-    <p class="subtitle">Dicionário e tradutor offline · fase 1</p>
+    <p class="subtitle">Dicionário e tradutor offline · fase 3</p>
     <nav>
       <button type="button" class:active={page === "home"} onclick={() => (page = "home")}>
         Início
@@ -72,6 +126,59 @@
   {#if page === "settings" && isTauri()}
     <Settings />
   {:else if info}
+    <section class="card">
+      <h2>Buscar no dicionário</h2>
+      <form {onsubmit} class="search">
+        <input
+          bind:value={query}
+          placeholder="went, fizeram, by and large…"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button type="submit">Buscar</button>
+        <button type="button" class="secondary" onclick={searchInDefinitions}>
+          Nas definições
+        </button>
+      </form>
+      {#if completions.length > 0}
+        <ul class="completions">
+          {#each completions as c (c.word + c.language)}
+            <li>
+              <button type="button" onclick={() => search(c.word)}>
+                {c.word} <span class="lang">{c.language}</span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if searchError}
+        <p class="error">{searchError}</p>
+      {/if}
+      {#if status && status.packs.length === 0}
+        <p class="note">
+          Nenhum dicionário encontrado. Gere com
+          <code>cargo run -p builder --release -- build all</code> ou copie os pacotes para uma destas
+          pastas: {status.searched.join(" · ")}
+        </p>
+      {/if}
+      {#if definitions}
+        {#each definitions as d (d.language)}
+          <h3 class="sub">{languageName(d.language)}: {d.hits.length} acepções</h3>
+          <ul class="hits">
+            {#each d.hits as h, i (i)}
+              <li>
+                <button type="button" class="word" onclick={() => search(h.word)}>{h.word}</button>
+                <span class="pos">{posLabel(h.pos)}</span>: {h.gloss}
+              </li>
+            {/each}
+          </ul>
+        {/each}
+      {:else if result}
+        <p class="note">Busca em {formatMicros(result.elapsed_us)}</p>
+        <LookupView results={result.results} onword={search} />
+      {/if}
+    </section>
+
     <section class="card">
       <h2>Como usar</h2>
       <p class="howto">
@@ -92,6 +199,20 @@
         <dd>{info.os}</dd>
         <dt>Captura de seleção</dt>
         <dd>{info.selection_backend}</dd>
+        <dt>Dicionários</dt>
+        <dd>
+          {#if !status}
+            carregando…
+          {:else if status.packs.length === 0}
+            nenhum encontrado
+          {:else}
+            {#each status.packs as p (p.path)}
+              <div>{languageName(p.language)}: {p.words.toLocaleString("pt-BR")} palavras · <code>{p.path}</code></div>
+            {/each}
+            <div class="note">aberto em {status.load_ms} ms</div>
+          {/if}
+          {#each status?.errors ?? [] as e (e)}<div class="error">{e}</div>{/each}
+        </dd>
       </dl>
     </section>
 
@@ -111,14 +232,6 @@
       </dl>
     </section>
 
-    <section class="card">
-      <h2>Teste rápido</h2>
-      <label>
-        Texto
-        <input bind:value={query} placeholder="went, by and large, I went home." />
-      </label>
-      <p class="kind">{queryKindLabel(kind)}</p>
-    </section>
   {/if}
 </main>
 
@@ -191,11 +304,6 @@
     border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
     border-radius: 6px;
   }
-  label {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-  }
   input {
     font: inherit;
     padding: 0.5rem 0.75rem;
@@ -204,9 +312,73 @@
     background: transparent;
     color: inherit;
   }
-  .kind {
+  .search {
+    display: flex;
+    gap: 0.5rem;
+  }
+  .search input {
+    flex: 1;
+  }
+  .search button {
+    font: inherit;
+    padding: 0.45rem 0.9rem;
+    border-radius: 8px;
+    border: none;
+    background: #2f6fde;
+    color: white;
+    cursor: pointer;
+  }
+  .search button.secondary {
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    color: inherit;
+  }
+  .completions {
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    padding: 0;
     margin: 0.5rem 0 0;
+  }
+  .completions button {
+    font: inherit;
+    font-size: 0.9rem;
+    color: inherit;
+    padding: 0.15rem 0.6rem;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+    background: none;
+    cursor: pointer;
+  }
+  .completions .lang,
+  .pos {
+    opacity: 0.55;
+    font-size: 0.8em;
+  }
+  .hits {
+    padding-left: 1.1rem;
+    margin: 0.3rem 0 0.8rem;
+  }
+  .hits .word {
+    font: inherit;
     font-weight: 600;
+    color: #2f6fde;
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+  }
+  .sub {
+    font-size: 0.9rem;
+    margin: 0.8rem 0 0;
+  }
+  .note {
+    opacity: 0.7;
+    font-size: 0.9rem;
+  }
+  code {
+    font-size: 0.85em;
+    overflow-wrap: anywhere;
   }
   .error {
     color: #c62828;

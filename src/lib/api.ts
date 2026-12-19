@@ -103,3 +103,118 @@ export function isReport(value: unknown): value is Report {
     Array.isArray((value as Report).warnings)
   );
 }
+
+// ---- Dicionário (fase 3). Espelha `crates/dict-core/src/model.rs`. ----
+
+export type Language = "pt" | "en";
+
+export interface Example {
+  text: string;
+  translation: string | null;
+  source: string | null;
+}
+
+export interface Sense {
+  id: number;
+  gloss: string;
+  tags: string[];
+  form_of: string[];
+  examples: Example[];
+  synonyms: string[];
+  antonyms: string[];
+}
+
+export interface Pronunciation {
+  ipa: string | null;
+  audio_url: string | null;
+  tags: string[];
+}
+
+export interface Translation {
+  lang: string;
+  word: string;
+  sense: string | null;
+  tags: string[];
+}
+
+export interface Entry {
+  id: number;
+  word: string;
+  pos: string;
+  pos_title: string | null;
+  etymology: string | null;
+  tags: string[];
+  is_form_of: boolean;
+  match: "exact" | "inflection";
+  senses: Sense[];
+  pronunciations: Pronunciation[];
+  synonyms: string[];
+  antonyms: string[];
+  translations: Translation[];
+}
+
+export interface Inflection {
+  form: string;
+  lemma: string;
+  pos: string;
+  tags: string[];
+}
+
+export interface Suggestion {
+  word: string;
+  distance: number;
+  same_without_accents: boolean;
+}
+
+export interface LookupResult {
+  language: Language;
+  query: string;
+  corrected: string | null;
+  entries: Entry[];
+  inflections: Inflection[];
+  suggestions: Suggestion[];
+  elapsed_us: number;
+}
+
+export interface DictionaryStatus {
+  packs: { language: Language; path: string; words: number }[];
+  errors: string[];
+  searched: string[];
+  load_ms: number;
+}
+
+export interface LookupResponse {
+  results: LookupResult[];
+  status: DictionaryStatus;
+  elapsed_us: number;
+}
+
+export interface Completion {
+  word: string;
+  language: Language;
+}
+
+export interface TextHit {
+  entry_id: number;
+  word: string;
+  pos: string;
+  gloss: string;
+}
+
+export function lookup(text: string): Promise<LookupResponse> {
+  return invoke<LookupResponse>("lookup", { text });
+}
+
+export function completeWord(prefix: string): Promise<Completion[]> {
+  return invoke<Completion[]>("complete_word", { prefix });
+}
+
+export function searchDefinitions(
+  text: string,
+): Promise<{ language: Language; hits: TextHit[] }[]> {
+  return invoke("search_definitions", { text });
+}
+
+export function dictionaryStatus(): Promise<DictionaryStatus> {
+  return invoke<DictionaryStatus>("dictionary_status");
+}

@@ -5,6 +5,7 @@
 //! Fechar qualquer janela só a esconde; o app sai pelo menu da bandeja.
 
 mod capture;
+mod dictionary;
 mod popup;
 mod settings;
 mod shortcuts;
@@ -203,6 +204,7 @@ pub fn run() {
         )
         .manage(ShortcutState::default())
         .manage(CaptureState::default())
+        .manage(dictionary::SharedDict::default())
         .setup(|app| {
             let handle = app.handle();
             let path = app.path().app_config_dir()?.join(settings::FILE_NAME);
@@ -212,6 +214,7 @@ pub fn run() {
                 current: Mutex::new(loaded.clone()),
             });
 
+            dictionary::start_loading(handle);
             tray::create(handle)?;
             let shortcuts_ok = shortcuts::apply_at_startup(handle, &loaded.shortcuts);
 
@@ -252,6 +255,10 @@ pub fn run() {
             get_last_capture,
             hide_popup,
             open_main,
+            dictionary::lookup,
+            dictionary::complete_word,
+            dictionary::search_definitions,
+            dictionary::dictionary_status,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o app");

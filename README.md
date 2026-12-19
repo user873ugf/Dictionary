@@ -4,11 +4,12 @@ Dicionário (PT→PT, EN→EN, EN→PT) e tradutor 100% offline, que fica na ban
 do sistema e é chamado por atalho sobre o texto selecionado. Feito com Rust,
 Tauri 2 e Svelte 5 + TypeScript.
 
-> Estado atual: **fase 2 (dados)**. O app fica na bandeja, pode iniciar com o
+> Estado atual: **fase 3 (busca)**. O app fica na bandeja, pode iniciar com o
 > sistema e tem dois atalhos globais configuráveis. Ao apertar um deles, lê o
-> texto selecionado em qualquer programa e mostra num popup perto do cursor.
-> O `builder` já gera os pacotes `en.sqlite` e `pt.sqlite` a partir do
-> Wiktionary; a busca neles chega na fase 3 e a tradução nas fases 4 e 5.
+> texto selecionado em qualquer programa e, se for uma palavra ou expressão
+> curta, mostra o verbete num popup perto do cursor ("went" abre "go",
+> "fizeram" abre "fazer"). O `builder` gera os pacotes `en.sqlite` e
+> `pt.sqlite` a partir do Wiktionary; a tradução chega nas fases 4 e 5.
 
 ## Uso
 
@@ -30,7 +31,7 @@ package.json            # interface (Svelte + Vite)
 src/                    # interface
 src-tauri/              # app Tauri: bandeja, atalhos, popup, configurações
 crates/
-  dict-core/            # idiomas, normalização de consultas, (fase 3) busca
+  dict-core/            # idiomas, normalização de consultas e busca nos pacotes
   translate-core/       # interface do tradutor, (fase 5) ct2rs + OPUS-MT
   selection/            # captura do texto selecionado por sistema
 builder/                # CLI que gera os pacotes .sqlite (fase 2)
@@ -95,6 +96,31 @@ para os outros idiomas do app, sinônimos e antônimos, e um índice FTS5 sobre
 definições e exemplos. Nomes próprios e símbolos ficam de fora. O esquema está
 documentado em `crates/dict-core/src/schema.rs`.
 
+
+## Busca (fase 3)
+
+O `dict-core` consulta os pacotes: verbete exato, flexão para o lema pela
+tabela `forms` ("went" → "go", "fizeram" → "fazer"), a mesma palavra com
+acentos quando nada é achado ("voce" → "você"), "você quis dizer" para erros
+de digitação e autocompletar (índice de palavras em `fst`, com autômato de
+Levenshtein) e busca de texto completo nas definições (FTS5).
+
+O índice de palavras é gerado na primeira abertura de cada pacote (alguns
+segundos para o inglês) e gravado ao lado dele (`en.words.fst`,
+`en.folded.fst`); o `builder build` já o gera junto.
+
+O app procura os pacotes, nesta ordem, em `DICIONARIO_DATA_DIR` (se
+definida), na pasta de dados do app (`%APPDATA%\io.github.user873ugf.dicionario`
+no Windows) e, no `npm run tauri dev`, na pasta `data/` do repositório.
+
+Para testar a busca no terminal, com o tempo de cada consulta:
+
+```sh
+cargo run -p builder --release -- lookup went fizeram voce recieve
+cargo run -p builder --release -- complete go faz
+cargo run -p builder --release -- search "small rodent" moradia
+cargo test -p builder --release --test search -- --ignored --nocapture   # "went" → "go" etc. em menos de 50 ms
+```
 
 ## Decisões padrão
 
