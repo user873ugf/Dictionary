@@ -112,3 +112,64 @@ export function pairLabel(source: string, target: string): string {
 export function modelDirName(source: string, target: string): string {
   return `opus-mt-${source}-${target}`;
 }
+
+/** Chave de histórico e favoritos, igual ao `library::key` do Rust. */
+export function libraryKey(text: string): string {
+  return text.trim().split(/\s+/).join(" ").toLowerCase();
+}
+
+/** Dia mais curto possível: "Hoje", "Ontem", "terça-feira", "12 de dezembro" ou "12/12/2025". */
+export function dayLabel(at: number, now: number = Date.now()): string {
+  const day = new Date(at);
+  const today = new Date(now);
+  const start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((start(today) - start(day)) / 86_400_000);
+  if (days <= 0) return "Hoje";
+  if (days === 1) return "Ontem";
+  if (days < 7) return day.toLocaleDateString("pt-BR", { weekday: "long" });
+  if (day.getFullYear() === today.getFullYear()) {
+    return day.toLocaleDateString("pt-BR", { day: "numeric", month: "long" });
+  }
+  return day.toLocaleDateString("pt-BR");
+}
+
+/** "14:05". */
+export function timeLabel(at: number): string {
+  const d = new Date(at);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/** Agrupa itens (já em ordem, do mais novo ao mais velho) pelo dia. */
+export function groupByDay<T>(
+  items: T[],
+  at: (item: T) => number,
+  now: number = Date.now(),
+): { day: string; items: T[] }[] {
+  const groups: { day: string; items: T[] }[] = [];
+  for (const item of items) {
+    const day = dayLabel(at(item), now);
+    const last = groups[groups.length - 1];
+    if (last && last.day === day) last.items.push(item);
+    else groups.push({ day, items: [item] });
+  }
+  return groups;
+}
+
+/**
+ * Palavras de uma frase para consultar uma a uma, sem repetir e sem
+ * pontuação nem números: "I went home, home." -> ["I", "went", "home"].
+ * Mantém apóstrofos e hífens de dentro da palavra ("don't", "guarda-chuva").
+ */
+export function sentenceWords(text: string): string[] {
+  const words = text.match(/\p{L}+(?:['’-]\p{L}+)*/gu) ?? [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const w of words) {
+    const word = w.replace(/’/g, "'");
+    const key = word.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(word);
+  }
+  return out;
+}

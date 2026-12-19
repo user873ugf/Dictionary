@@ -3,6 +3,8 @@
   // `compact` é o modo do popup: menos acepções e exemplos.
   import type { Entry, LookupResult } from "../api";
   import { languageName, posLabel } from "../format";
+  import { entrySpoken } from "../speech";
+  import SpeakButton from "./SpeakButton.svelte";
 
   interface Props {
     results: LookupResult[];
@@ -78,6 +80,10 @@
           {#each ipas(e) as ipa (ipa)}
             <span class="ipa">{ipa}</span>
           {/each}
+          {#if !compact}
+            {@const spoken = entrySpoken(e, r.language)}
+            {#if spoken?.audioUrl}<SpeakButton {spoken} />{/if}
+          {/if}
         </header>
 
         <ol>

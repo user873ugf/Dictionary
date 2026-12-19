@@ -48,6 +48,8 @@ pub struct Settings {
     pub data_sources: DataSourcePolicy,
     /// Iniciar junto com o sistema.
     pub autostart: bool,
+    /// Guardar as consultas no histórico.
+    pub save_history: bool,
 }
 
 impl Default for Shortcuts {
@@ -89,6 +91,7 @@ impl Default for Settings {
             packs: DictionaryPack::DEFAULT.to_vec(),
             data_sources: DataSourcePolicy::OpenOnly,
             autostart: true,
+            save_history: true,
         }
     }
 }
@@ -129,6 +132,7 @@ mod tests {
         assert_eq!(s.shortcuts.translate, "Alt+F1");
         assert_eq!(s.shortcuts.dictionary, DEFAULT_DICTIONARY_SHORTCUT);
         assert!(!s.autostart);
+        assert!(s.save_history);
         assert_eq!(s.target_language, Language::Pt);
     }
 
