@@ -2,22 +2,28 @@
   // Popup que abre perto do cursor quando um atalho dispara.
   // Palavras e expressões curtas: o atalho de tradução mostra o verbete
   // bilíngue EN→PT (fase 4), com a definição em inglês numa aba ao lado; o
-  // do dicionário mostra o verbete monolíngue (fase 3). Frases mostram o
-  // texto capturado até o tradutor chegar (fase 5).
+  // do dicionário mostra o verbete monolíngue (fase 3). Frases, no atalho
+  // de tradução, vão para o tradutor offline (fase 5); palavras que o
+  // dicionário bilíngue não tem (uma palavra em português, por exemplo)
+  // também ganham a tradução automática acima da definição.
   import { listen } from "@tauri-apps/api/event";
   import {
     getLastCapture,
     hidePopup,
     lookup,
     openMain,
+    translateText,
     translateWord,
     type CaptureResult,
+    type Language,
     type LookupResponse,
+    type TranslateTextResponse,
     type TranslateWordResponse,
   } from "./lib/api";
   import BilingualView from "./lib/components/BilingualView.svelte";
   import LookupView from "./lib/components/LookupView.svelte";
-  import { formatMicros, methodLabel, queryKindLabel } from "./lib/format";
+  import TranslationView from "./lib/components/TranslationView.svelte";
+  import { formatMicros, formatMillis, methodLabel, queryKindLabel } from "./lib/format";
 
   let capture = $state<CaptureResult | null>(null);
   let result = $state<LookupResponse | null>(null);
@@ -30,6 +36,35 @@
   /** Palavra mostrada agora (muda ao clicar numa sugestão ou sinônimo). */
   let shown = $state<string | null>(null);
   let main = $state<HTMLElement | null>(null);
+  /** Tradução automática (frases e palavras fora do dicionário bilíngue). */
+  let mt = $state<TranslateTextResponse | null>(null);
+  let mtBusy = $state(false);
+  let mtError = $state<string | null>(null);
+  /** Cresce a cada pedido de tradução; respostas antigas são ignoradas. */
+  let mtRequest = 0;
+
+  function runTranslation(text: string, source: Language | null = null) {
+    const request = ++mtRequest;
+    mtBusy = true;
+    mtError = null;
+    translateText(text, source)
+      .then((r) => {
+        if (request === mtRequest) mt = r;
+      })
+      .catch((e) => {
+        if (request === mtRequest) mtError = String(e);
+      })
+      .finally(() => {
+        if (request === mtRequest) mtBusy = false;
+      });
+  }
+
+  function resetTranslation() {
+    mtRequest++;
+    mt = null;
+    mtBusy = false;
+    mtError = null;
+  }
 
   function accept(next: CaptureResult) {
     if (capture && next.id < capture.id) return;
@@ -38,12 +73,17 @@
     bilingual = null;
     lookupError = null;
     shown = null;
+    resetTranslation();
     if (next.text && next.kind === "lookup") search(next.text);
+    else if (next.text && next.kind === "sentence" && next.action === "translate") {
+      runTranslation(next.text);
+    }
   }
 
   function search(text: string) {
     shown = text;
     searching = true;
+    resetTranslation();
     const translate = capture?.action === "translate";
     const empty: TranslateWordResponse | null = null;
     Promise.all([lookup(text), translate ? translateWord(text) : Promise.resolve(empty)])
@@ -52,12 +92,18 @@
         result = r;
         bilingual = b;
         tab = b && b.results.length > 0 ? "bilingual" : "dictionary";
+        // Fora do dicionário bilíngue (ex.: palavra em português): tradução automática.
+        if (translate && !(b && b.results.length > 0)) runTranslation(text);
         lookupError = null;
         main?.scrollTo(0, 0);
       })
       .catch((e) => (lookupError = String(e)))
       .finally(() => (searching = false));
   }
+
+  const sentenceMode = $derived(
+    capture?.text != null && capture.kind === "sentence" && capture.action === "translate",
+  );
 
   const noPacks = $derived(
     result !== null && result.status.packs.length === 0 && result.status.bilingual.length === 0,
@@ -122,6 +168,12 @@
             >
           </div>
         {/if}
+        {#if !hasBilingual && mt?.translation}
+          <p class="mt">
+            <span class="mt-label">{mt.source === "pt" ? "Em inglês" : "Em português"}</span>
+            {mt.translation}
+          </p>
+        {/if}
         {#if hasBilingual && tab === "bilingual" && bilingual}
           <BilingualView results={bilingual.results} compact onword={search} />
         {:else}
@@ -131,6 +183,17 @@
         <p class="error">{lookupError}</p>
       {:else}
         <p class="note">Buscando “{shown}”…</p>
+      {/if}
+    {:else if sentenceMode && capture?.text}
+      <TranslationView
+        response={mt}
+        original={capture.text}
+        busy={mtBusy}
+        error={mtError}
+        onswap={mt ? () => capture?.text && mt && runTranslation(capture.text, mt.target) : undefined}
+      />
+      {#if capture.truncated}
+        <p class="note">Seleção muito longa: só o começo foi lido e traduzido.</p>
       {/if}
     {:else if capture?.text}
       <blockquote>{capture.text}</blockquote>
@@ -157,6 +220,7 @@
       <span class="meta">
         {methodLabel(capture.method)} · {capture.elapsed_ms} ms
         {#if result && !searching}· busca {formatMicros(elapsedUs)}{/if}
+        {#if mt?.translation != null && !mtBusy}· tradução {formatMillis(mt.elapsed_ms)}{/if}
       </span>
     </footer>
   {/if}
@@ -238,6 +302,16 @@
     font-size: 1.05rem;
     line-height: 1.5;
     user-select: text;
+  }
+  .mt {
+    margin: 0 0 0.7rem;
+    font-size: 1.05rem;
+    user-select: text;
+  }
+  .mt-label {
+    display: block;
+    font-size: 0.75rem;
+    opacity: 0.6;
   }
   .empty {
     margin: 0 0 0.4rem;

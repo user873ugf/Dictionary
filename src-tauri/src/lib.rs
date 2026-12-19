@@ -9,6 +9,7 @@ mod dictionary;
 mod popup;
 mod settings;
 mod shortcuts;
+mod translator;
 mod tray;
 
 use std::path::PathBuf;
@@ -205,6 +206,7 @@ pub fn run() {
         .manage(ShortcutState::default())
         .manage(CaptureState::default())
         .manage(dictionary::SharedDict::default())
+        .manage(translator::SharedTranslator::default())
         .setup(|app| {
             let handle = app.handle();
             let path = app.path().app_config_dir()?.join(settings::FILE_NAME);
@@ -215,6 +217,7 @@ pub fn run() {
             });
 
             dictionary::start_loading(handle);
+            translator::start_loading(handle);
             tray::create(handle)?;
             let shortcuts_ok = shortcuts::apply_at_startup(handle, &loaded.shortcuts);
 
@@ -260,6 +263,8 @@ pub fn run() {
             dictionary::search_definitions,
             dictionary::dictionary_status,
             dictionary::translate_word,
+            translator::translate_text,
+            translator::translator_status,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o app");

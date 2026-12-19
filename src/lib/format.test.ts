@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   formatMicros,
+  formatMillis,
+  modelDirName,
+  pairLabel,
   formatShortcut,
   languageName,
   methodLabel,
@@ -62,5 +65,17 @@ describe("dicionário", () => {
   it("formata o tempo da busca", () => {
     expect(formatMicros(1234)).toBe("1,2 ms");
     expect(formatMicros(48_600)).toBe("49 ms");
+  });
+});
+
+describe("tradutor", () => {
+  it("formata o tempo da tradução", () => {
+    expect(formatMillis(850.4)).toBe("850 ms");
+    expect(formatMillis(1234)).toBe("1,2 s");
+  });
+
+  it("nomeia o par e a pasta do modelo", () => {
+    expect(pairLabel("en", "pt")).toBe("Inglês → Português");
+    expect(modelDirName("pt", "en")).toBe("opus-mt-pt-en");
   });
 });

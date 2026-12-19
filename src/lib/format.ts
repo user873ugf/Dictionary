@@ -97,3 +97,18 @@ export function formatMicros(us: number): string {
   const ms = us / 1000;
   return `${ms < 10 ? ms.toFixed(1).replace(".", ",") : Math.round(ms)} ms`;
 }
+
+/** "850 ms" ou "1,2 s". */
+export function formatMillis(ms: number): string {
+  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1).replace(".", ",")} s`;
+}
+
+/** "Inglês → Português". */
+export function pairLabel(source: string, target: string): string {
+  return `${languageName(source)} → ${languageName(target)}`;
+}
+
+/** Pasta do modelo de tradução, igual ao `LanguagePair::model_dir` do Rust. */
+export function modelDirName(source: string, target: string): string {
+  return `opus-mt-${source}-${target}`;
+}

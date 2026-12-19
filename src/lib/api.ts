@@ -261,3 +261,42 @@ export interface TranslateWordResponse {
 export function translateWord(text: string): Promise<TranslateWordResponse> {
   return invoke<TranslateWordResponse>("translate_word", { text });
 }
+
+// ---- Tradutor de frases (fase 5). Espelha `src-tauri/src/translator.rs`. ----
+
+export interface ModelInfo {
+  source: Language;
+  target: Language;
+  path: string;
+  prefix: string | null;
+  load_ms: number;
+}
+
+export interface TranslatorStatus {
+  models: ModelInfo[];
+  errors: string[];
+  searched: string[];
+  load_ms: number;
+}
+
+export interface TranslateTextResponse {
+  source: Language;
+  target: Language;
+  translation: string | null;
+  error: string | null;
+  missing_model: boolean;
+  status: TranslatorStatus;
+  elapsed_ms: number;
+}
+
+/** Traduz uma frase. Sem `source`, o idioma é detectado. */
+export function translateText(
+  text: string,
+  source: Language | null = null,
+): Promise<TranslateTextResponse> {
+  return invoke<TranslateTextResponse>("translate_text", { text, source });
+}
+
+export function translatorStatus(): Promise<TranslatorStatus> {
+  return invoke<TranslatorStatus>("translator_status");
+}

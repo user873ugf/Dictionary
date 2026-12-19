@@ -8,6 +8,7 @@
 pub mod bilingual;
 pub mod corpus;
 pub mod kaikki;
+pub mod models;
 pub mod pack;
 pub mod sources;
 pub mod validate;

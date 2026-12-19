@@ -27,3 +27,12 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# O CTranslate2 e o SentencePiece (C++) são compilados pelo CMake no mesmo
+# nível de otimização do pacote; em debug a tradução ficaria várias vezes
+# mais lenta no `npm run tauri dev`.
+[profile.dev.package.ct2rs-sys]
+opt-level = 3
+
+[profile.dev.package.sentencepiece-sys]
+opt-level = 3

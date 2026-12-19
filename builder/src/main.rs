@@ -3,6 +3,7 @@
 //! ```text
 //! cargo run -p builder --release -- build all
 //! cargo run -p builder --release -- validate all
+//! cargo run -p builder --release -- models
 //! ```
 
 use anyhow::{Context, Result, bail};
@@ -21,7 +22,8 @@ fn usage() -> String {
     format!(
         "builder: gera os pacotes de dados do dicionário\n\n\
          Uso: builder <comando> [en|pt|en-pt|all] [opções]\n       \
-         builder lookup|complete|search <texto>... [opções]\n\n\
+         builder lookup|complete|search <texto>... [opções]\n       \
+         builder models [--python <python>] [--force]\n\n\
          Comandos:\n  \
          list        lista os pacotes previstos para a v0.1\n  \
          download    baixa os dumps (kaikki.org, Tatoeba, OPUS) para <dados>/downloads\n  \
@@ -31,12 +33,15 @@ fn usage() -> String {
          lookup      consulta palavras nos pacotes gerados e mostra o tempo\n  \
          complete    autocompletar: palavras que começam com o texto\n  \
          search      busca de texto completo nas definições e exemplos\n  \
+         models      baixa os modelos de tradução OPUS-MT e converte para int8 em\n              \
+         <dados>/models (precisa do Python 3)\n  \
          help        mostra esta ajuda\n\n\
          Opções:\n  \
          --data-dir <pasta>   pasta dos dados (padrão: {})\n  \
          --input <arquivo>    gera a partir deste JSONL (.jsonl ou .jsonl.gz) sem baixar\n  \
          --force              baixa de novo mesmo se o dump já existir\n  \
-         --no-opus            en-pt só com o Tatoeba (sem baixar o OpenSubtitles do OPUS)",
+         --no-opus            en-pt só com o Tatoeba (sem baixar o OpenSubtitles do OPUS)\n  \
+         --python <python>    Python usado por `models` (padrão: python, python3 ou py)",
         default_data_dir().display()
     )
 }
@@ -52,6 +57,7 @@ struct Args {
     no_opus: bool,
     input: Option<PathBuf>,
     force: bool,
+    python: Option<String>,
 }
 
 fn parse_args() -> Result<Args> {
@@ -62,6 +68,7 @@ fn parse_args() -> Result<Args> {
     let mut input = None;
     let mut force = false;
     let mut no_opus = false;
+    let mut python = None;
     let mut bilingual = None;
     let mut words = Vec::new();
     let takes_words = matches!(command.as_str(), "lookup" | "complete" | "search");
@@ -75,6 +82,7 @@ fn parse_args() -> Result<Args> {
             }
             "--force" => force = true,
             "--no-opus" => no_opus = true,
+            "--python" => python = Some(it.next().context("--python precisa de um executável")?),
             _ if takes_words => words.push(a),
             "all" => {
                 langs = Some(Language::ALL.to_vec());
@@ -110,6 +118,7 @@ fn parse_args() -> Result<Args> {
         input,
         force,
         no_opus,
+        python,
     })
 }
 
@@ -445,6 +454,10 @@ fn run(args: &Args) -> Result<bool> {
             Ok(ok)
         }
         "lookup" | "complete" | "search" => search(args),
+        "models" => {
+            builder::models::convert_all(&args.data_dir, args.python.as_deref(), args.force)?;
+            Ok(true)
+        }
         "help" | "-h" | "--help" => {
             println!("{}", usage());
             Ok(true)
