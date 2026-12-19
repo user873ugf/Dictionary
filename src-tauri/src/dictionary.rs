@@ -1,7 +1,8 @@
-//! Busca nos dicionários (fase 3): abre os pacotes numa thread ao iniciar o
-//! app e atende os comandos `lookup`, `complete_word` e `search_definitions`.
+//! Busca nos dicionários: abre os pacotes numa thread ao iniciar o app e
+//! atende os comandos `lookup`, `complete_word` e `search_definitions`
+//! (fase 3) e `translate_word`, o dicionário bilíngue (fase 4).
 //!
-//! Os pacotes (`en.sqlite`, `pt.sqlite`) são procurados, nesta ordem, em:
+//! Os pacotes (`en.sqlite`, `pt.sqlite`, `en-pt.sqlite`) são procurados, nesta ordem, em:
 //! 1. `DICIONARIO_DATA_DIR`, se definida;
 //! 2. a pasta de dados do app (`%APPDATA%\io.github.user873ugf.dicionario`
 //!    no Windows);
@@ -12,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-use dict_core::{Completion, Language, Library, LookupResult, TextHit};
+use dict_core::{Bilingual, BilingualResult, Completion, Language, Library, LookupResult, TextHit};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -21,6 +22,7 @@ pub const DATA_DIR_ENV: &str = "DICIONARIO_DATA_DIR";
 
 struct Loaded {
     library: Library,
+    bilingual: Vec<Bilingual>,
     status: Status,
 }
 
@@ -28,6 +30,8 @@ struct Loaded {
 #[derive(Debug, Clone, Serialize)]
 pub struct Status {
     pub packs: Vec<PackInfo>,
+    /// Pacotes bilíngues (`en-pt.sqlite`).
+    pub bilingual: Vec<BilingualInfo>,
     pub errors: Vec<String>,
     /// Pastas onde os pacotes foram procurados, na ordem.
     pub searched: Vec<String>,
@@ -39,6 +43,14 @@ pub struct PackInfo {
     pub language: Language,
     pub path: String,
     pub words: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BilingualInfo {
+    pub source: Language,
+    pub target: Language,
+    pub path: String,
+    pub entries: usize,
 }
 
 #[derive(Default)]
@@ -73,6 +85,7 @@ pub fn start_loading<R: Runtime>(app: &AppHandle<R>) {
     std::thread::spawn(move || {
         let start = Instant::now();
         let (library, errors) = Library::open_dirs(&dirs);
+        let (bilingual, bi_errors) = Bilingual::open_dirs(&dirs);
         let status = Status {
             packs: library
                 .dictionaries()
@@ -83,9 +96,23 @@ pub fn start_loading<R: Runtime>(app: &AppHandle<R>) {
                     words: d.index().len(),
                 })
                 .collect(),
+            bilingual: bilingual
+                .iter()
+                .map(|b| BilingualInfo {
+                    source: b.pack().source,
+                    target: b.pack().target,
+                    path: b.path().display().to_string(),
+                    entries: b.len(),
+                })
+                .collect(),
             errors: errors
                 .iter()
                 .map(|e| format!("{}: {}", e.path.display(), e.message))
+                .chain(
+                    bi_errors
+                        .iter()
+                        .map(|(path, e)| format!("{}: {e}", path.display())),
+                )
                 .collect(),
             searched: dirs.iter().map(|d| d.display().to_string()).collect(),
             load_ms: start.elapsed().as_millis() as u64,
@@ -93,7 +120,11 @@ pub fn start_loading<R: Runtime>(app: &AppHandle<R>) {
         for e in &status.errors {
             eprintln!("dicionário: {e}");
         }
-        let _ = state.loaded.set(Loaded { library, status });
+        let _ = state.loaded.set(Loaded {
+            library,
+            bilingual,
+            status,
+        });
     });
 }
 
@@ -108,13 +139,17 @@ async fn with_library<T: Send + 'static>(
     app: AppHandle,
     f: impl FnOnce(&Library, &Status) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
+    with_loaded(app, move |loaded| f(&loaded.library, &loaded.status)).await
+}
+
+async fn with_loaded<T: Send + 'static>(
+    app: AppHandle,
+    f: impl FnOnce(&Loaded) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
     let state = app.state::<SharedDict>().inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let loaded = state.wait();
-        f(&loaded.library, &loaded.status)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || f(state.wait()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[derive(Debug, Serialize)]
@@ -171,4 +206,36 @@ pub async fn search_definitions(
 #[tauri::command]
 pub async fn dictionary_status(app: AppHandle) -> Result<Status, String> {
     with_library(app, |_, status| Ok(status.clone())).await
+}
+
+#[derive(Debug, Serialize)]
+pub struct TranslateWordResponse {
+    /// Um resultado por pacote bilíngue cujo idioma de origem tem a palavra
+    /// (hoje só `en-pt`). Vazio se nenhum achou.
+    pub results: Vec<BilingualResult>,
+    pub status: Status,
+    pub elapsed_us: u64,
+}
+
+/// Dicionário bilíngue: a palavra com as traduções por classe gramatical,
+/// as mais frequentes primeiro, e exemplos ("anything" → pronome: nada,
+/// qualquer coisa, algo).
+#[tauri::command]
+pub async fn translate_word(app: AppHandle, text: String) -> Result<TranslateWordResponse, String> {
+    with_loaded(app, move |loaded| {
+        let start = Instant::now();
+        let mut results = Vec::new();
+        for b in &loaded.bilingual {
+            let r = b.lookup(&text).map_err(|e| e.to_string())?;
+            if !r.is_empty() {
+                results.push(r);
+            }
+        }
+        Ok(TranslateWordResponse {
+            results,
+            status: loaded.status.clone(),
+            elapsed_us: start.elapsed().as_micros() as u64,
+        })
+    })
+    .await
 }

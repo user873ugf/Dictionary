@@ -259,6 +259,7 @@ pub fn run() {
             dictionary::complete_word,
             dictionary::search_definitions,
             dictionary::dictionary_status,
+            dictionary::translate_word,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o app");

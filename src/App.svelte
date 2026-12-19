@@ -8,6 +8,7 @@
     isTauri,
     lookup,
     searchDefinitions,
+    translateWord,
     type AppInfo,
     type Completion,
     type DictionaryStatus,
@@ -15,7 +16,9 @@
     type Page,
     type TextHit,
     type Language,
+    type TranslateWordResponse,
   } from "./lib/api";
+  import BilingualView from "./lib/components/BilingualView.svelte";
   import LookupView from "./lib/components/LookupView.svelte";
   import Settings from "./lib/components/Settings.svelte";
   import { formatMicros, formatShortcut, languageName, packFileName, posLabel } from "./lib/format";
@@ -28,6 +31,7 @@
   let query = $state("");
   let completions = $state<Completion[]>([]);
   let result = $state<LookupResponse | null>(null);
+  let bilingual = $state<TranslateWordResponse | null>(null);
   let definitions = $state<{ language: Language; hits: TextHit[] }[] | null>(null);
   let status = $state<DictionaryStatus | null>(null);
   let searchError = $state<string | null>(null);
@@ -81,9 +85,10 @@
     query = t;
     completions = [];
     definitions = null;
-    lookup(t)
-      .then((r) => {
+    Promise.all([lookup(t), translateWord(t)])
+      .then(([r, b]) => {
         result = r;
+        bilingual = b;
         status = r.status;
         searchError = null;
       })
@@ -108,7 +113,7 @@
 <main>
   <header>
     <h1>Dicionário</h1>
-    <p class="subtitle">Dicionário e tradutor offline · fase 3</p>
+    <p class="subtitle">Dicionário e tradutor offline · fase 4</p>
     <nav>
       <button type="button" class:active={page === "home"} onclick={() => (page = "home")}>
         Início
@@ -174,7 +179,14 @@
           </ul>
         {/each}
       {:else if result}
-        <p class="note">Busca em {formatMicros(result.elapsed_us)}</p>
+        <p class="note">
+          Busca em {formatMicros(result.elapsed_us + (bilingual?.elapsed_us ?? 0))}
+        </p>
+        {#if bilingual && bilingual.results.length > 0}
+          <h3 class="sub">Inglês → Português</h3>
+          <BilingualView results={bilingual.results} onword={search} />
+          <h3 class="sub">Definições</h3>
+        {/if}
         <LookupView results={result.results} onword={search} />
       {/if}
     </section>
@@ -208,6 +220,17 @@
           {:else}
             {#each status.packs as p (p.path)}
               <div>{languageName(p.language)}: {p.words.toLocaleString("pt-BR")} palavras · <code>{p.path}</code></div>
+            {/each}
+            {#each status.bilingual as b (b.path)}
+              <div>
+                {languageName(b.source)} → {languageName(b.target)}: {b.entries.toLocaleString("pt-BR")}
+                verbetes · <code>{b.path}</code>
+              </div>
+            {:else}
+              <div class="note">
+                Sem o bilíngue <code>en-pt.sqlite</code>: gere com
+                <code>cargo run -p builder --release -- build en-pt</code>
+              </div>
             {/each}
             <div class="note">aberto em {status.load_ms} ms</div>
           {/if}

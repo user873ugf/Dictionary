@@ -1,6 +1,6 @@
 //! Download com um servidor HTTP local de mentira (sem internet).
 
-use builder::sources::{Source, download_from, dump_path, existing};
+use builder::sources::{Source, download_from, dump_path, existing, existing_at, fetch};
 use dict_core::Language;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -103,5 +103,31 @@ fn falls_back_to_next_source_and_skips_when_already_downloaded() {
     log.lock().unwrap().clear();
     download_from(&dir, Language::Pt, &list, true).unwrap();
     assert!(log.lock().unwrap().iter().any(|r| r == "GET /dump"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn fetches_a_corpus_file_by_name_and_reports_missing_ones() {
+    // SAFETY: como no teste acima.
+    unsafe {
+        std::env::set_var("NO_PROXY", "127.0.0.1");
+        std::env::set_var("no_proxy", "127.0.0.1");
+    }
+    let (base, log) = serve(b"1\tpor\tN\xc3\xa3o ouvi nada.\n");
+    let dir = std::env::temp_dir().join(format!("dicionario-fetch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let url = format!("{base}/dump");
+    let d = fetch(&dir, "tatoeba-por.tsv", &url, false).unwrap();
+    assert_eq!(d.path, dir.join("tatoeba-por.tsv"));
+    assert!(std::fs::read_to_string(&d.path).unwrap().contains("nada"));
+    assert_eq!(existing_at(&d.path).unwrap().url, url);
+
+    log.lock().unwrap().clear();
+    fetch(&dir, "tatoeba-por.tsv", &url, false).unwrap();
+    assert!(log.lock().unwrap().iter().all(|r| r.starts_with("HEAD")));
+
+    let err = fetch(&dir, "x.tsv", &format!("{base}/sumiu"), false).unwrap_err();
+    assert!(err.to_string().contains("404"), "{err}");
     let _ = std::fs::remove_dir_all(&dir);
 }
