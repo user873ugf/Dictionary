@@ -3,7 +3,7 @@
 //! - O app, com o MCP ligado, abre um [`Listener`] em `127.0.0.1` numa porta
 //!   livre e grava a porta e uma chave aleatória no [arquivo de
 //!   conexão](CONNECTION_FILE), na pasta de dados do app.
-//! - O cliente (Claude Desktop) abre `Dicionario.exe --mcp`, que roda
+//! - O cliente (Claude Desktop) abre `dicionario.exe --mcp`, que roda
 //!   [`run_proxy`]: lê o arquivo, conecta, manda a chave na primeira linha e
 //!   depois só copia as linhas do stdin para o app e as respostas para o
 //!   stdout. Se o app estiver fechado, abre-o na bandeja e espera.
@@ -25,9 +25,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::Access;
 use crate::catalog::Tool;
 use crate::protocol::{Handler, Server, ToolOutput};
-use crate::Access;
 
 /// Nome do arquivo de conexão, na pasta de dados do app.
 pub const CONNECTION_FILE: &str = "mcp.json";
@@ -87,7 +87,10 @@ pub fn write_info(path: &Path, info: &ConnectionInfo) -> io::Result<()> {
         fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_string_pretty(info).map_err(io::Error::other)?)?;
+    fs::write(
+        &tmp,
+        serde_json::to_string_pretty(info).map_err(io::Error::other)?,
+    )?;
     fs::rename(&tmp, path)
 }
 
@@ -100,7 +103,11 @@ pub fn new_token() -> io::Result<String> {
 
 /// Compara sem parar no primeiro byte diferente.
 fn same_token(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
 }
 
 #[derive(Serialize, Deserialize)]
@@ -116,7 +123,10 @@ fn read_line(reader: &mut impl BufRead, buf: &mut Vec<u8>) -> io::Result<Option<
         return Ok(None);
     }
     if buf.len() > MAX_LINE {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "mensagem grande demais"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "mensagem grande demais",
+        ));
     }
     Ok(Some(String::from_utf8_lossy(buf).into_owned()))
 }
@@ -149,13 +159,14 @@ impl Listener {
                         let server = server.clone();
                         let token = token.clone();
                         let stop = stop.clone();
-                        let _ = thread::Builder::new()
-                            .name("mcp-connection".into())
-                            .spawn(move || {
-                                if let Err(e) = serve(&server, stream, &token, &stop) {
-                                    eprintln!("mcp: conexão: {e}");
-                                }
-                            });
+                        let _ =
+                            thread::Builder::new()
+                                .name("mcp-connection".into())
+                                .spawn(move || {
+                                    if let Err(e) = serve(&server, stream, &token, &stop) {
+                                        eprintln!("mcp: conexão: {e}");
+                                    }
+                                });
                     }
                 })?;
         }
@@ -202,8 +213,8 @@ fn serve<H: Handler>(
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut writer = stream;
     let mut buf = Vec::new();
-    let hello = read_line(&mut reader, &mut buf)?
-        .and_then(|l| serde_json::from_str::<Hello>(&l).ok());
+    let hello =
+        read_line(&mut reader, &mut buf)?.and_then(|l| serde_json::from_str::<Hello>(&l).ok());
     if !hello.is_some_and(|h| same_token(&h.token, token)) {
         writeln!(writer, "{}", json!({"ok": false}))?;
         return Ok(());
@@ -255,7 +266,10 @@ pub fn connect(info: &ConnectionInfo) -> io::Result<TcpStream> {
         .and_then(|v| v.get("ok").and_then(Value::as_bool))
         .unwrap_or(false);
     if !ok {
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "chave recusada"));
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "chave recusada",
+        ));
     }
     stream.set_read_timeout(None)?;
     Ok(stream)
@@ -309,11 +323,7 @@ pub fn fallback_server(version: &str, why: Unavailable) -> Server<Fallback> {
         .filter(|t| t.name == "estado_do_app")
         .collect();
     server.tools = status;
-    server.instructions = format!(
-        "{} {}",
-        server.instructions,
-        server.handler.0.message()
-    );
+    server.instructions = format!("{} {}", server.instructions, server.handler.0.message());
     server
 }
 
@@ -358,23 +368,26 @@ pub fn reach_app(
 }
 
 /// Copia as linhas entre o stdio e o app até um dos lados fechar.
-pub fn pipe(stream: TcpStream, input: impl Read + Send + 'static, mut output: impl Write) -> io::Result<()> {
+pub fn pipe(
+    stream: TcpStream,
+    input: impl Read + Send + 'static,
+    mut output: impl Write,
+) -> io::Result<()> {
     let mut to_app = stream.try_clone()?;
     thread::spawn(move || {
         let mut input = BufReader::new(input);
         let mut buf = Vec::new();
-        loop {
-            match read_line(&mut input, &mut buf) {
-                Ok(Some(line)) => {
-                    let mut bytes = line.into_bytes();
-                    if !bytes.ends_with(b"\n") {
-                        bytes.push(b'\n');
-                    }
-                    if to_app.write_all(&bytes).and_then(|_| to_app.flush()).is_err() {
-                        break;
-                    }
-                }
-                _ => break,
+        while let Ok(Some(line)) = read_line(&mut input, &mut buf) {
+            let mut bytes = line.into_bytes();
+            if !bytes.ends_with(b"\n") {
+                bytes.push(b'\n');
+            }
+            if to_app
+                .write_all(&bytes)
+                .and_then(|_| to_app.flush())
+                .is_err()
+            {
+                break;
             }
         }
         // Cliente fechou: avisa o app, que responde o que falta e fecha a
@@ -391,7 +404,11 @@ pub fn pipe(stream: TcpStream, input: impl Read + Send + 'static, mut output: im
 }
 
 /// Atende pelo stdio com um servidor local (o de [`fallback_server`]).
-pub fn serve_stdio<H: Handler>(server: &Server<H>, input: impl Read, mut output: impl Write) -> io::Result<()> {
+pub fn serve_stdio<H: Handler>(
+    server: &Server<H>,
+    input: impl Read,
+    mut output: impl Write,
+) -> io::Result<()> {
     let mut session = server.session();
     let mut input = BufReader::new(input);
     let mut buf = Vec::new();
@@ -408,7 +425,11 @@ pub fn serve_stdio<H: Handler>(server: &Server<H>, input: impl Read, mut output:
 /// O processo `--mcp`: liga o stdio ao app, ou responde com o
 /// [`Fallback`]. Mensagens de diagnóstico vão para o stderr, que o Claude
 /// Desktop guarda no log do servidor.
-pub fn run_proxy(version: &str, info_path: &Path, launch: &dyn Fn() -> io::Result<()>) -> io::Result<()> {
+pub fn run_proxy(
+    version: &str,
+    info_path: &Path,
+    launch: &dyn Fn() -> io::Result<()>,
+) -> io::Result<()> {
     match reach_app(info_path, launch, LAUNCH_TIMEOUT) {
         Ok(stream) => {
             eprintln!("dicionario-mcp: conectado ao app");

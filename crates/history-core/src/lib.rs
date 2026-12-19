@@ -682,7 +682,10 @@ impl Store {
     /// frequentes primeiro, com a frase mais recente em que apareceram
     /// (para o servidor MCP).
     pub fn errors(&self, q: &ErrorQuery) -> Result<Vec<ErrorDetail>> {
-        let lang = q.lang.as_deref().map(|l| format!("{}%", escape_like(&l.to_lowercase())));
+        let lang = q
+            .lang
+            .as_deref()
+            .map(|l| format!("{}%", escape_like(&l.to_lowercase())));
         let mut stmt = self.conn.prepare(
             "SELECT e.text, g.n, e.category, e.rule, e.message,
                     (SELECT result FROM events r

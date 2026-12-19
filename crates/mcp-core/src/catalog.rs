@@ -281,10 +281,7 @@ pub fn tools() -> Vec<Tool> {
             title: "Exportar baralho para o Anki",
             description: "Grava um baralho como CSV pronto para importar no Anki (Arquivo > Importar) na pasta \
                 Downloads do usuário e devolve o caminho do arquivo.",
-            input_schema: schema(
-                json!({"baralho_id": {"type": "integer"}}),
-                &["baralho_id"],
-            ),
+            input_schema: schema(json!({"baralho_id": {"type": "integer"}}), &["baralho_id"]),
             read_only: false,
         },
     ]

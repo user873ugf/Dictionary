@@ -283,8 +283,8 @@ pub fn run() {
                 eprintln!("início automático: {e}");
             }
 
-            let from_autostart = std::env::args()
-                .any(|a| a == AUTOSTART_ARG || a == mcp_core::WAKE_ARG);
+            let from_autostart =
+                std::env::args().any(|a| a == AUTOSTART_ARG || a == mcp_core::WAKE_ARG);
             if !shortcuts_ok {
                 show_main(handle, Page::Settings);
             } else if !from_autostart {

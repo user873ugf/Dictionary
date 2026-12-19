@@ -331,8 +331,11 @@ fn errors_are_grouped_with_their_latest_sentence() {
     let mut b = correction("concerteza", "spelling", "MORFOLOGIK", Some("com certeza"));
     b.context = Some("Concerteza amanhã.".into());
     s.record(&b, 2 * DAY).unwrap();
-    s.record(&correction("a nível de", "grammar", "A_NIVEL", None), 3 * DAY)
-        .unwrap();
+    s.record(
+        &correction("a nível de", "grammar", "A_NIVEL", None),
+        3 * DAY,
+    )
+    .unwrap();
     let mut en = correction("there", "confused_words", "THEIR", None);
     en.lang = Some("en-US".into());
     s.record(&en, 4 * DAY).unwrap();

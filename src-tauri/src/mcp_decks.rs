@@ -188,8 +188,10 @@ mod tests {
     fn bad_cards_are_explained() {
         assert!(parse_cards(None).is_err());
         assert!(parse_cards(Some(&json!([]))).is_err());
-        let e = parse_cards(Some(&json!([{"frente": "a", "verso": "b"}, {"frente": "x"}])))
-            .unwrap_err();
+        let e = parse_cards(Some(
+            &json!([{"frente": "a", "verso": "b"}, {"frente": "x"}]),
+        ))
+        .unwrap_err();
         assert_eq!(e, "cartão 2: falta o `verso`");
         let e = parse_cards(Some(&json!([{"frente": "a", "verso": 3}]))).unwrap_err();
         assert!(e.contains("texto"));

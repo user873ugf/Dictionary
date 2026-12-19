@@ -167,7 +167,12 @@ impl<H: Handler> Session<'_, H> {
             // Notificação (sem id) ou resposta a algo que não pedimos: nada a responder.
             return match (method, msg.get("id")) {
                 (None, Some(id)) if !msg.contains_key("result") && !msg.contains_key("error") => {
-                    Some(error(id.clone(), code::INVALID_REQUEST, "falta o método", None))
+                    Some(error(
+                        id.clone(),
+                        code::INVALID_REQUEST,
+                        "falta o método",
+                        None,
+                    ))
                 }
                 _ => None,
             };
@@ -282,16 +287,21 @@ impl<H: Handler> Session<'_, H> {
     }
 
     fn call_tool(&self, params: &Map<String, Value>) -> Result<Value, (i64, String)> {
-        let name = params
-            .get("name")
-            .and_then(Value::as_str)
-            .ok_or((code::INVALID_PARAMS, "falta o nome da ferramenta".to_string()))?;
+        let name = params.get("name").and_then(Value::as_str).ok_or((
+            code::INVALID_PARAMS,
+            "falta o nome da ferramenta".to_string(),
+        ))?;
         let tool = self
             .server
             .tools
             .iter()
             .find(|t| t.name == name)
-            .ok_or_else(|| (code::INVALID_PARAMS, format!("ferramenta desconhecida: {name}")))?;
+            .ok_or_else(|| {
+                (
+                    code::INVALID_PARAMS,
+                    format!("ferramenta desconhecida: {name}"),
+                )
+            })?;
         let args = match params.get("arguments") {
             None | Some(Value::Null) => Map::new(),
             Some(Value::Object(a)) => a.clone(),
@@ -372,7 +382,12 @@ pub mod args {
         }
     }
 
-    pub fn u64_or(args: &Map<String, Value>, key: &str, default: u64, max: u64) -> Result<u64, String> {
+    pub fn u64_or(
+        args: &Map<String, Value>,
+        key: &str,
+        default: u64,
+        max: u64,
+    ) -> Result<u64, String> {
         Ok(opt_u64(args, key)?.unwrap_or(default).clamp(1, max))
     }
 
@@ -465,7 +480,10 @@ mod tests {
             None
         );
 
-        let r = ask(&mut s, json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));
+        let r = ask(
+            &mut s,
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+        );
         let names = tool_names(&r);
         assert!(names.contains(&"consultar_verbete".to_string()));
         assert!(!names.contains(&"criar_baralho".to_string()));
@@ -545,7 +563,10 @@ mod tests {
         );
 
         *srv.handler.access.lock().unwrap() = Access::Off;
-        let r = ask(&mut s, json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));
+        let r = ask(
+            &mut s,
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+        );
         assert!(tool_names(&r).is_empty());
         let r = ask(
             &mut s,
@@ -573,14 +594,14 @@ mod tests {
             json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"consultar_verbete","arguments":{}}}),
         );
         assert_eq!(r["result"]["isError"], true);
-        assert_eq!(
-            r["result"]["content"][0]["text"],
-            "falta o campo `palavra`"
-        );
+        assert_eq!(r["result"]["content"][0]["text"], "falta o campo `palavra`");
         let r = ask(&mut s, json!({"jsonrpc":"2.0","id":4,"method":"ping"}));
         assert!(r["result"].is_object());
         // Resposta do cliente a algo: ignorada.
-        assert_eq!(s.handle_line(r#"{"jsonrpc":"2.0","id":9,"result":{}}"#), None);
+        assert_eq!(
+            s.handle_line(r#"{"jsonrpc":"2.0","id":9,"result":{}}"#),
+            None
+        );
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //! corrigir, e criar baralhos de flashcards.
 //!
 //! O protocolo e a ponte ficam no crate `mcp-core`. Aqui ficam:
-//! - [`run_proxy`]: o processo `Dicionario.exe --mcp` que o cliente abre;
+//! - [`run_proxy`]: o processo `dicionario.exe --mcp` que o cliente abre;
 //! - [`apply`]: liga, desliga ou troca o modo do servidor conforme as
 //!   Configurações e grava o arquivo de conexão (`mcp.json`);
 //! - [`AppTools`]: as ferramentas, chamando os mesmos módulos da interface;
@@ -135,7 +135,11 @@ pub fn apply(app: &AppHandle) -> Result<(), String> {
     if let Some(path) = &state.info_path {
         let info = ConnectionInfo {
             pid: std::process::id(),
-            access: if listener.is_some() { access } else { Access::Off },
+            access: if listener.is_some() {
+                access
+            } else {
+                Access::Off
+            },
             port: listener.as_ref().map(Listener::port),
             token: listener.as_ref().map(|l| l.token().to_string()),
             updated_at: bridge::now_ms(),
@@ -187,14 +191,20 @@ impl Handler for AppTools {
                     .filter(|i| since.is_none_or(|s| i.at >= s))
                     .take(limit)
                     .collect();
-                Ok(ToolOutput::Data(json!({"itens": items, "total": items.len()})))
+                Ok(ToolOutput::Data(
+                    json!({"itens": items, "total": items.len()}),
+                ))
             }
             "estatisticas" => {
                 let query = StatsQuery {
                     since: args::since_ms(&a, now)?,
                     tz_offset_min: 0,
                     limit: args::u64_or(&a, "limite", 20, 100)? as usize,
-                    bucket_days: if args::bool_or(&a, "por_semana", false)? { 7 } else { 1 },
+                    bucket_days: if args::bool_or(&a, "por_semana", false)? {
+                        7
+                    } else {
+                        1
+                    },
                 };
                 Ok((&library::get_stats(app, query)?).into())
             }
@@ -206,7 +216,9 @@ impl Handler for AppTools {
                     limit: args::u64_or(&a, "limite", 30, 500)? as usize,
                 };
                 let errors = library::with_store(&app, |s| s.errors(&query))?;
-                Ok(ToolOutput::Data(json!({"erros": errors, "total": errors.len()})))
+                Ok(ToolOutput::Data(
+                    json!({"erros": errors, "total": errors.len()}),
+                ))
             }
             "listar_favoritos" => {
                 let favorites = library::get_favorites(app);
@@ -224,7 +236,8 @@ impl Handler for AppTools {
             }
             "traduzir_palavra" => {
                 let word = args::str(&a, "palavra")?.to_string();
-                let r = tauri::async_runtime::block_on(crate::dictionary::translate_word(app, word))?;
+                let r =
+                    tauri::async_runtime::block_on(crate::dictionary::translate_word(app, word))?;
                 if r.status.bilingual.is_empty() {
                     return Err("O dicionário bilíngue (en-pt) não está instalado no app.".into());
                 }
@@ -235,7 +248,11 @@ impl Handler for AppTools {
             "conjugar_verbo" => {
                 let verb = args::str(&a, "verbo")?.to_string();
                 let language = parse_language(args::str(&a, "idioma")?)?;
-                match tauri::async_runtime::block_on(crate::dictionary::conjugate(app, language, verb.clone()))? {
+                match tauri::async_runtime::block_on(crate::dictionary::conjugate(
+                    app,
+                    language,
+                    verb.clone(),
+                ))? {
                     Some(c) => Ok((&c).into()),
                     None => Err(format!("Não achei a conjugação de \"{verb}\".")),
                 }
@@ -243,7 +260,9 @@ impl Handler for AppTools {
             "traduzir_texto" => {
                 let text = args::str(&a, "texto")?.to_string();
                 let source = args::opt_str(&a, "de")?.map(parse_language).transpose()?;
-                let r = tauri::async_runtime::block_on(crate::translator::translate_text(app, text, source))?;
+                let r = tauri::async_runtime::block_on(crate::translator::translate_text(
+                    app, text, source,
+                ))?;
                 match (r.translation, r.error) {
                     (Some(t), _) => Ok(ToolOutput::Data(json!({
                         "de": r.source, "para": r.target, "traducao": t,
@@ -254,7 +273,9 @@ impl Handler for AppTools {
             "corrigir_texto" => {
                 let text = args::str(&a, "texto")?.to_string();
                 let language = args::opt_str(&a, "idioma")?.map(str::to_string);
-                let r = tauri::async_runtime::block_on(crate::grammar::grammar_check(app, text, language))?;
+                let r = tauri::async_runtime::block_on(crate::grammar::grammar_check(
+                    app, text, language,
+                ))?;
                 Ok((&r).into())
             }
             "salvar_favorito" => {
@@ -267,8 +288,12 @@ impl Handler for AppTools {
                     format!("\"{text}\" não está nos favoritos.")
                 }))
             }
-            "gerar_cartoes" | "listar_baralhos" | "ver_baralho" | "criar_baralho"
-            | "adicionar_cartoes" | "exportar_baralho_csv" => crate::mcp_decks::call(&app, tool, &a, now),
+            "gerar_cartoes"
+            | "listar_baralhos"
+            | "ver_baralho"
+            | "criar_baralho"
+            | "adicionar_cartoes"
+            | "exportar_baralho_csv" => crate::mcp_decks::call(&app, tool, &a, now),
             _ => Err(format!("ferramenta desconhecida: {tool}")),
         }
     }
@@ -278,13 +303,17 @@ fn parse_language(code: &str) -> Result<Language, String> {
     match code.trim().to_lowercase().as_str() {
         "pt" | "pt-br" | "pt-pt" | "português" | "portugues" => Ok(Language::Pt),
         "en" | "en-us" | "en-gb" | "inglês" | "ingles" => Ok(Language::En),
-        other => Err(format!("idioma desconhecido: {other} (use \"pt\" ou \"en\")")),
+        other => Err(format!(
+            "idioma desconhecido: {other} (use \"pt\" ou \"en\")"
+        )),
     }
 }
 
 fn status(app: &AppHandle) -> Value {
-    let dict = tauri::async_runtime::block_on(crate::dictionary::dictionary_status(app.clone())).ok();
-    let translator = tauri::async_runtime::block_on(crate::translator::translator_status(app.clone())).ok();
+    let dict =
+        tauri::async_runtime::block_on(crate::dictionary::dictionary_status(app.clone())).ok();
+    let translator =
+        tauri::async_runtime::block_on(crate::translator::translator_status(app.clone())).ok();
     let grammar = crate::grammar::grammar_status(app.clone());
     json!({
         "app": "Dicionário",
@@ -503,8 +532,9 @@ pub fn mcp_status(app: AppHandle) -> McpView {
     McpView {
         access,
         listening,
-        error: (access != Access::Off && !listening)
-            .then(|| "O servidor não abriu; veja se outro programa bloqueia conexões locais.".into()),
+        error: (access != Access::Off && !listening).then(|| {
+            "O servidor não abriu; veja se outro programa bloqueia conexões locais.".into()
+        }),
         args: vec![MCP_ARG.into()],
         config_snippet: config_snippet(&command),
         claude_configs: claude_config_dirs()
@@ -542,7 +572,8 @@ mod tests {
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("dicionario-mcp-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("dicionario-mcp-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -557,20 +588,20 @@ mod tests {
             r#"{"mcpServers":{"outro":{"command":"x"}},"globalShortcut":"Ctrl+Space"}"#,
         )
         .unwrap();
-        add_server_to_config(&path, r"C:\Apps\Dicionario.exe").unwrap();
+        add_server_to_config(&path, r"C:\Apps\dicionario.exe").unwrap();
         let v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(v["mcpServers"]["outro"]["command"], "x");
         assert_eq!(v["globalShortcut"], "Ctrl+Space");
         assert_eq!(
             v["mcpServers"][SERVER_KEY]["command"],
-            r"C:\Apps\Dicionario.exe"
+            r"C:\Apps\dicionario.exe"
         );
         assert_eq!(v["mcpServers"][SERVER_KEY]["args"][0], "--mcp");
         assert!(dir.join("claude_desktop_config.json.bak").exists());
 
-        let c = inspect_config(&path, r"C:\Apps\Dicionario.exe");
+        let c = inspect_config(&path, r"C:\Apps\dicionario.exe");
         assert!(c.configured && !c.outdated);
-        let c = inspect_config(&path, r"D:\Outro\Dicionario.exe");
+        let c = inspect_config(&path, r"D:\Outro\dicionario.exe");
         assert!(!c.configured && c.outdated);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -591,11 +622,11 @@ mod tests {
 
     #[test]
     fn snippet_is_valid_json_with_escaped_windows_path() {
-        let s = config_snippet(r"C:\Program Files\Dicionário\Dicionario.exe");
+        let s = config_snippet(r"C:\Program Files\Dicionário\dicionario.exe");
         let v: Value = serde_json::from_str(&s).unwrap();
         assert_eq!(
             v["mcpServers"]["dicionario"]["command"],
-            r"C:\Program Files\Dicionário\Dicionario.exe"
+            r"C:\Program Files\Dicionário\dicionario.exe"
         );
         assert!(s.contains(r"C:\\Program Files"));
     }

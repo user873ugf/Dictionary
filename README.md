@@ -305,7 +305,7 @@ assistente não entram no histórico nem nas Estatísticas.
 leitura* (as ferramentas de escrita nem aparecem para o assistente) ou *Leitura e escrita*. Vale na
 hora, sem reiniciar o app. Nenhuma chave de API fica no app: quem pensa é o assistente.
 
-**Como funciona.** O cliente abre `Dicionario.exe --mcp`. Esse processo não abre janela: ele liga o
+**Como funciona.** O cliente abre `dicionario.exe --mcp`. Esse processo não abre janela: ele liga o
 stdio ao app que está na bandeja por uma conexão em `127.0.0.1` protegida por uma chave aleatória
 (gravada em `mcp.json` na pasta de dados do app e trocada a cada vez que o app abre). Se o app
 estiver fechado, ele é aberto na bandeja. Assim o servidor usa os dicionários, o tradutor e o
@@ -336,14 +336,14 @@ existir):
 {
   "mcpServers": {
     "dicionario": {
-      "command": "C:\\caminho\\para\\Dicionario.exe",
+      "command": "C:\\caminho\\para\\dicionario.exe",
       "args": ["--mcp"]
     }
   }
 }
 ```
 
-No Claude Code: `claude mcp add dicionario -- "C:\caminho\para\Dicionario.exe" --mcp`.
+No Claude Code: `claude mcp add dicionario -- "C:\caminho\para\dicionario.exe" --mcp`.
 
 Se o app mudar de pasta, a seção avisa e o botão vira **Atualizar no Claude Desktop**. Se o MCP
 estiver desligado ou o app não abrir, o servidor continua respondendo com uma única ferramenta,

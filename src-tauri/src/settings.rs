@@ -184,7 +184,11 @@ mod tests {
     fn mcp_access_round_trips() {
         let s: Settings = serde_json::from_str(r#"{"mcp":"read_write"}"#).unwrap();
         assert_eq!(s.mcp, mcp_core::Access::ReadWrite);
-        assert!(serde_json::to_string(&s).unwrap().contains(r#""mcp":"read_write""#));
+        assert!(
+            serde_json::to_string(&s)
+                .unwrap()
+                .contains(r#""mcp":"read_write""#)
+        );
     }
 
     #[test]
