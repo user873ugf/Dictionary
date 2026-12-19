@@ -977,6 +977,7 @@ version = "0.0.1"
 dependencies = [
  "dict-core",
  "doc-text",
+ "flashcards-core",
  "grammar-core",
  "history-core",
  "rustls",

@@ -154,6 +154,15 @@ async fn with_loaded<T: Send + 'static>(
         .map_err(|e| e.to_string())?
 }
 
+/// Roda `f` com os pacotes monolíngues e bilíngues abertos, fora da thread
+/// principal (os flashcards usam para montar o verso).
+pub async fn with_packs<T: Send + 'static>(
+    app: AppHandle,
+    f: impl FnOnce(&Library, &[dict_core::Bilingual]) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    with_loaded(app, move |loaded| f(&loaded.library, &loaded.bilingual)).await
+}
+
 /// Idioma, lema e classe gramatical de uma palavra, para o histórico e as
 /// Estatísticas. `None` se não há pacotes abertos (dá para tentar depois);
 /// sem verbete, um `WordInfo` vazio.

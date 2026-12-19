@@ -555,3 +555,104 @@ export function saveTranslation(
 export function detectLanguage(text: string): Promise<Language | null> {
   return invoke<Language | null>("detect_language", { text });
 }
+
+// ---- Flashcards (exportação das Estatísticas e baralhos) ----
+
+/** De onde veio o cartão; `manual` = montado à mão. */
+export type CardSource = "lookups" | "translations" | "favorites" | "errors" | "manual";
+
+export interface Card {
+  front: string;
+  back: string;
+  example: string | null;
+  /** Classe gramatical como no dicionário (`verb`, `noun`...). */
+  pos: string | null;
+  lang: string | null;
+  source: CardSource;
+  /** Vezes que apareceu no histórico no período. */
+  count: number;
+  /** Etiquetas extras (a fonte e o idioma entram sozinhos no CSV). */
+  tags: string[];
+}
+
+export interface ExportQuery {
+  sources: CardSource[];
+  since: number | null;
+  until: number | null;
+  min_count: number;
+  limit: number;
+}
+
+export interface CardSet {
+  cards: Card[];
+  /** Itens sem verso (palavra sem verbete, frase sem tradução guardada). */
+  skipped: number;
+}
+
+export interface CsvOptions {
+  /** Cabeçalhos do Anki e campos em HTML. */
+  anki_header: boolean;
+  /** Baralho de destino no Anki. */
+  deck: string | null;
+}
+
+export interface DeckSummary {
+  id: number;
+  name: string;
+  cards: number;
+  created: number;
+  updated: number;
+}
+
+export interface SavedCard extends Card {
+  id: number;
+  deck_id: number;
+  created: number;
+}
+
+export function flashcardsPreview(query: ExportQuery): Promise<CardSet> {
+  return invoke<CardSet>("flashcards_preview", { query });
+}
+
+/** Salva os cartões como CSV na pasta Downloads; resolve com o caminho. */
+export function flashcardsSaveCsv(name: string, cards: Card[], options: CsvOptions): Promise<string> {
+  return invoke<string>("flashcards_save_csv", { name, cards, options });
+}
+
+export function decksList(): Promise<DeckSummary[]> {
+  return invoke<DeckSummary[]>("decks_list");
+}
+
+export function deckCreate(name: string, cards: Card[]): Promise<DeckSummary> {
+  return invoke<DeckSummary>("deck_create", { name, cards });
+}
+
+/** Resolve com quantos cartões entraram (os repetidos ficam de fora). */
+export function deckAddCards(deckId: number, cards: Card[]): Promise<number> {
+  return invoke<number>("deck_add_cards", { deckId, cards });
+}
+
+export function deckCards(deckId: number): Promise<SavedCard[]> {
+  return invoke<SavedCard[]>("deck_cards", { deckId });
+}
+
+export function deckRename(deckId: number, name: string): Promise<DeckSummary> {
+  return invoke<DeckSummary>("deck_rename", { deckId, name });
+}
+
+export function deckDelete(deckId: number): Promise<boolean> {
+  return invoke<boolean>("deck_delete", { deckId });
+}
+
+export function deckUpdateCard(cardId: number, card: Card): Promise<boolean> {
+  return invoke<boolean>("deck_update_card", { cardId, card });
+}
+
+export function deckRemoveCard(cardId: number): Promise<boolean> {
+  return invoke<boolean>("deck_remove_card", { cardId });
+}
+
+/** Salva o baralho como CSV na pasta Downloads; resolve com o caminho. */
+export function deckSaveCsv(deckId: number, options: CsvOptions): Promise<string> {
+  return invoke<string>("deck_save_csv", { deckId, options });
+}

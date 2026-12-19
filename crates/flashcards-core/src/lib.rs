@@ -364,20 +364,20 @@ pub fn card_for(item: &ExportItem, source: Source, words: &dyn WordSource) -> Op
     if item.kind == Kind::Correction {
         return Some(error_card(item, base));
     }
-    if item.is_word {
-        if let Some(d) = words.word(&item.text, item.lang.as_deref()) {
-            let mut back = d.meaning.join("\n");
-            if let Some(lemma) = &d.lemma {
-                back = format!("({lemma})\n{back}");
-            }
-            return Some(Card {
-                back,
-                example: d.example,
-                pos: d.pos.or_else(|| item.pos.clone()),
-                lang: d.lang.or(base.lang.clone()),
-                ..base
-            });
+    if item.is_word
+        && let Some(d) = words.word(&item.text, item.lang.as_deref())
+    {
+        let mut back = d.meaning.join("\n");
+        if let Some(lemma) = &d.lemma {
+            back = format!("({lemma})\n{back}");
         }
+        return Some(Card {
+            back,
+            example: d.example,
+            pos: d.pos.or_else(|| item.pos.clone()),
+            lang: d.lang.or(base.lang.clone()),
+            ..base
+        });
     }
     let result = item
         .result
