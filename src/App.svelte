@@ -113,7 +113,7 @@
 <main>
   <header>
     <h1>Dicionário</h1>
-    <p class="subtitle">Dicionário e tradutor offline · fase 4</p>
+    <p class="subtitle">Dicionário e tradutor offline · fase 5</p>
     <nav>
       <button type="button" class:active={page === "home"} onclick={() => (page = "home")}>
         Início

@@ -4,7 +4,7 @@ Dicionário (PT→PT, EN→EN, EN→PT) e tradutor 100% offline, que fica na ban
 do sistema e é chamado por atalho sobre o texto selecionado. Feito com Rust,
 Tauri 2 e Svelte 5 + TypeScript.
 
-> Estado atual: **fase 4 (dicionário inglês→português)**. O app fica na
+> Estado atual: **fase 5 (tradutor offline)**. O app fica na
 > bandeja, pode iniciar com o sistema e tem dois atalhos globais
 > configuráveis. Ao apertar um deles, lê o texto selecionado em qualquer
 > programa e, se for uma palavra ou expressão curta, mostra o verbete num
@@ -13,11 +13,15 @@ Tauri 2 e Svelte 5 + TypeScript.
 > do DeepL ("anything" → pronome: nada, qualquer coisa, algo, com frases de
 > exemplo). O `builder` gera `en.sqlite` e `pt.sqlite` a partir do
 > Wiktionary e `en-pt.sqlite` a partir deles e dos corpora do Tatoeba e do
-> OPUS; a tradução de frases chega na fase 5.
+> OPUS. Frases selecionadas são traduzidas offline (inglês↔português) pelos
+> modelos OPUS-MT em int8 rodando na CPU com o CTranslate2, em cerca de
+> 0,2 a 0,5 s.
 
 ## Uso
 
-- `Ctrl+Alt+T`: traduzir o texto selecionado. `Ctrl+Alt+D`: abrir no dicionário.
+- `Ctrl+Alt+T`: traduzir o texto selecionado. Palavras e expressões curtas abrem o verbete
+  bilíngue; frases vão para o tradutor, que detecta se o texto está em inglês ou em português
+  (o botão ⇄ traduz no sentido contrário). `Ctrl+Alt+D`: abrir no dicionário.
   Os dois podem ser trocados em **Configurações**, que avisa sobre conflitos.
 - Fechar a janela só a esconde; o app continua na bandeja. Para sair, use o
   menu do ícone da bandeja.
@@ -36,7 +40,7 @@ src/                    # interface
 src-tauri/              # app Tauri: bandeja, atalhos, popup, configurações
 crates/
   dict-core/            # idiomas, normalização de consultas e busca nos pacotes
-  translate-core/       # interface do tradutor, (fase 5) ct2rs + OPUS-MT
+  translate-core/       # tradutor: ct2rs (CTranslate2) + OPUS-MT, detecção de idioma, frases
   selection/            # captura do texto selecionado por sistema
 builder/                # CLI que gera os pacotes .sqlite (fase 2)
 data/                   # dumps e pacotes gerados (fora do Git)
@@ -50,8 +54,13 @@ docs/                   # decisões e arquitetura
 2. Instalar o Node.js LTS.
 3. Instalar o Visual Studio Build Tools com a carga "Desenvolvimento para desktop com C++".
    O WebView2 já vem no Windows 11.
+4. Instalar o [CMake](https://cmake.org/download/) (ou `winget install Kitware.CMake`) e abrir
+   um `cmd` novo. Ele compila o CTranslate2 do tradutor; a primeira compilação leva alguns
+   minutos a mais.
+5. Para converter os modelos de tradução, uma vez: o [Python](https://www.python.org/downloads/)
+   3.10 ou mais novo, marcando "Add python.exe to PATH" no instalador.
 
-No macOS: Xcode Command Line Tools. No Linux, as dependências do Tauri
+No macOS: Xcode Command Line Tools e CMake. No Linux, CMake, um compilador C++ e as dependências do Tauri
 (`libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libxdo-dev`);
 veja os [pré-requisitos do Tauri](https://v2.tauri.app/start/prerequisites/).
 
@@ -150,6 +159,40 @@ cargo run -p builder --release -- complete go faz
 cargo run -p builder --release -- search "small rodent" moradia
 cargo test -p builder --release --test search -- --ignored --nocapture   # "went" → "go" etc. em menos de 50 ms
 ```
+
+## Tradutor (fase 5)
+
+O `translate-core` traduz frases com o [CTranslate2](https://github.com/OpenNMT/CTranslate2)
+pelo crate [`ct2rs`](https://crates.io/crates/ct2rs), com os modelos
+[OPUS-MT](https://github.com/Helsinki-NLP/Opus-MT) (CC BY 4.0) quantizados em int8. Roda só
+na CPU, com o [Ruy](https://github.com/google/ruy) para as contas int8 (e o Accelerate no Mac),
+sem MKL nem placa de vídeo.
+
+| Pasta | Modelo | Tamanho |
+| --- | --- | --- |
+| `models/opus-mt-en-pt` | [opus-mt-tc-big-en-pt](https://huggingface.co/Helsinki-NLP/opus-mt-tc-big-en-pt), com o token `>>pob<<` (português do Brasil) | ~230 MB |
+| `models/opus-mt-pt-en` | [opus-mt-ROMANCE-en](https://huggingface.co/Helsinki-NLP/opus-mt-ROMANCE-en) | ~80 MB |
+
+Para baixar e converter os dois modelos para `data/models` (cria um ambiente Python só para
+isso em `data/downloads/conversor-modelos`; leva alguns minutos na primeira vez):
+
+```sh
+cargo run -p builder --release -- models
+```
+
+Para testar no terminal, com o tempo de cada tradução:
+
+```sh
+cargo run -p translate-core --release --example translate -- "I went home after the party." "Eles fizeram tudo o que podiam."
+cargo test -p translate-core --release -- --ignored --nocapture   # cada frase em até 2 s
+```
+
+O app procura a pasta `models` nas mesmas pastas dos dicionários (`DICIONARIO_DATA_DIR`, a pasta
+de dados do app e, no `npm run tauri dev`, a `data/` do repositório) e abre os modelos numa
+thread ao iniciar. O texto é dividido em frases, traduzidas em lote, e as quebras de linha são
+mantidas. O sentido da tradução vem de uma detecção simples de idioma (palavras frequentes e
+acentos): texto em português vai para o inglês, o resto vai para o português. Com os dois
+modelos carregados o app usa cerca de 400 MB de memória a mais.
 
 ## Decisões padrão
 

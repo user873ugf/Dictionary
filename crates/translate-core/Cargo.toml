@@ -1,9 +1,30 @@
 [package]
 name = "translate-core"
-description = "Tradução offline. Na fase 5 recebe o CTranslate2 (ct2rs) com OPUS-MT EN<->PT."
+description = "Tradução offline com CTranslate2 (ct2rs) e os modelos OPUS-MT EN<->PT em int8."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["ct2"]
+# Motor neural (CTranslate2, compilado do código-fonte com CMake e C++).
+# Sem esta feature o crate só tem a interface, a detecção de idioma e a
+# divisão em frases, e compila em segundos.
+ct2 = ["dep:ct2rs", "dep:sentencepiece", "dep:anyhow"]
+
 [dependencies]
 dict-core.workspace = true
+serde.workspace = true
+anyhow = { version = "1", optional = true }
+
+# Ruy faz as multiplicações int8 na CPU sem precisar de MKL nem de OpenBLAS.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+ct2rs = { version = "0.12", default-features = false, features = ["ruy"], optional = true }
+
+# No Mac, o Accelerate da Apple é o caminho rápido (e Ruy para o int8).
+[target.'cfg(target_os = "macos")'.dependencies]
+ct2rs = { version = "0.12", default-features = false, features = ["ruy", "accelerate"], optional = true }
+
+[dependencies.sentencepiece]
+version = "0.14"
+optional = true

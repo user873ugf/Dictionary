@@ -1,0 +1,9 @@
+# No Windows o CTranslate2 (ct2rs-sys) é sempre compilado com o runtime
+# estático do C++ (/MT). O resto do app precisa usar o mesmo runtime, senão
+# o linker reclama de "RuntimeLibrary mismatch" (LNK2038). Bônus: o .exe
+# deixa de depender do Visual C++ Redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
