@@ -4,6 +4,7 @@
 //! cargo run -p builder --release -- build all
 //! cargo run -p builder --release -- validate all
 //! cargo run -p builder --release -- models
+//! cargo run -p builder --release -- languagetool
 //! ```
 
 use anyhow::{Context, Result, bail};
@@ -23,7 +24,8 @@ fn usage() -> String {
         "builder: gera os pacotes de dados do dicionário\n\n\
          Uso: builder <comando> [en|pt|en-pt|all] [opções]\n       \
          builder lookup|complete|search <texto>... [opções]\n       \
-         builder models [--python <python>] [--force]\n\n\
+         builder models [--python <python>] [--force]\n       \
+         builder languagetool [--no-java]\n\n\
          Comandos:\n  \
          list        lista os pacotes previstos para a v0.1\n  \
          download    baixa os dumps (kaikki.org, Tatoeba, OPUS) para <dados>/downloads\n  \
@@ -35,13 +37,16 @@ fn usage() -> String {
          search      busca de texto completo nas definições e exemplos\n  \
          models      baixa os modelos de tradução OPUS-MT e converte para int8 em\n              \
          <dados>/models (precisa do Python 3)\n  \
+         languagetool  baixa o corretor (LanguageTool e um Java próprio) para\n              \
+         <dados>/languagetool\n  \
          help        mostra esta ajuda\n\n\
          Opções:\n  \
          --data-dir <pasta>   pasta dos dados (padrão: {})\n  \
          --input <arquivo>    gera a partir deste JSONL (.jsonl ou .jsonl.gz) sem baixar\n  \
          --force              baixa de novo mesmo se o dump já existir\n  \
          --no-opus            en-pt só com o Tatoeba (sem baixar o OpenSubtitles do OPUS)\n  \
-         --python <python>    Python usado por `models` (padrão: python, python3 ou py)",
+         --python <python>    Python usado por `models` (padrão: python, python3 ou py)\n  \
+         --no-java            languagetool sem baixar o Java (usa o do sistema)",
         default_data_dir().display()
     )
 }
@@ -58,6 +63,8 @@ struct Args {
     input: Option<PathBuf>,
     force: bool,
     python: Option<String>,
+    /// `languagetool` sem baixar o Java.
+    no_java: bool,
 }
 
 fn parse_args() -> Result<Args> {
@@ -69,6 +76,7 @@ fn parse_args() -> Result<Args> {
     let mut force = false;
     let mut no_opus = false;
     let mut python = None;
+    let mut no_java = false;
     let mut bilingual = None;
     let mut words = Vec::new();
     let takes_words = matches!(command.as_str(), "lookup" | "complete" | "search");
@@ -82,6 +90,7 @@ fn parse_args() -> Result<Args> {
             }
             "--force" => force = true,
             "--no-opus" => no_opus = true,
+            "--no-java" => no_java = true,
             "--python" => python = Some(it.next().context("--python precisa de um executável")?),
             _ if takes_words => words.push(a),
             "all" => {
@@ -119,6 +128,7 @@ fn parse_args() -> Result<Args> {
         force,
         no_opus,
         python,
+        no_java,
     })
 }
 
@@ -458,12 +468,62 @@ fn run(args: &Args) -> Result<bool> {
             builder::models::convert_all(&args.data_dir, args.python.as_deref(), args.force)?;
             Ok(true)
         }
+        "languagetool" => {
+            install_languagetool(args)?;
+            Ok(true)
+        }
         "help" | "-h" | "--help" => {
             println!("{}", usage());
             Ok(true)
         }
         other => bail!("comando desconhecido: {other}\n\n{}", usage()),
     }
+}
+
+fn install_languagetool(args: &Args) -> Result<()> {
+    use grammar_core::install::{self, InstallOptions, Step};
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let mut last: Option<(Step, u64)> = None;
+    let mut progress = |p: grammar_core::Progress| {
+        // Uma linha por etapa e a cada 25 MB.
+        let mb = p.done >> 20;
+        let print = match last {
+            Some((step, prev)) => step != p.step || mb >= prev + 25,
+            None => true,
+        };
+        if print {
+            last = Some((p.step, mb));
+            let label = match p.step {
+                Step::DownloadJava => "baixando o Java",
+                Step::DownloadLanguageTool => "baixando o LanguageTool",
+                Step::Extract => "extraindo",
+                Step::Done => "pronto",
+            };
+            match p.total {
+                Some(t) if p.step != Step::Extract => {
+                    println!("  {label}: {} de {}", human_bytes(p.done), human_bytes(t))
+                }
+                _ if p.done > 0 => println!("  {label}: {}", human_bytes(p.done)),
+                _ => println!("  {label}"),
+            }
+        }
+    };
+    println!(
+        "== Corretor: LanguageTool {} em {} ==",
+        install::LT_VERSION,
+        args.data_dir.join(install::DIR_NAME).display()
+    );
+    let options = InstallOptions {
+        with_java: !args.no_java,
+    };
+    let found = install::install(&args.data_dir, options, &mut progress, &cancel)
+        .map_err(anyhow::Error::msg)?;
+    println!("  servidor: {}", found.server_jar.display());
+    match &found.java {
+        Some(java) => println!("  java: {}", java.display()),
+        None => println!("  java: o do sistema (JAVA_HOME ou PATH)"),
+    }
+    Ok(())
 }
 
 fn main() -> ExitCode {

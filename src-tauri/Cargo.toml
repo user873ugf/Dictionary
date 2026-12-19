@@ -26,5 +26,6 @@ serde.workspace = true
 serde_json.workspace = true
 dict-core.workspace = true
 translate-core.workspace = true
+grammar-core.workspace = true
 selection.workspace = true
 history-core.workspace = true

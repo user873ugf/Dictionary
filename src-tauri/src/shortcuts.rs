@@ -14,6 +14,20 @@ use crate::settings::Shortcuts;
 pub enum Action {
     Translate,
     Dictionary,
+    /// Corrigir o texto selecionado.
+    Check,
+}
+
+impl Action {
+    pub const ALL: [Action; 3] = [Action::Translate, Action::Dictionary, Action::Check];
+}
+
+fn accelerator(shortcuts: &Shortcuts, action: Action) -> &str {
+    match action {
+        Action::Translate => &shortcuts.translate,
+        Action::Dictionary => &shortcuts.dictionary,
+        Action::Check => &shortcuts.check,
+    }
 }
 
 /// Um problema num dos atalhos.
@@ -178,12 +192,23 @@ fn validate_one(
 /// conflitos conhecidos e atalhos repetidos.
 pub fn validate(shortcuts: &Shortcuts, os: &str) -> Report {
     let mut report = Report::default();
-    let t = validate_one(Action::Translate, &shortcuts.translate, os, &mut report);
-    let d = validate_one(Action::Dictionary, &shortcuts.dictionary, os, &mut report);
-    if let (Some(t), Some(d)) = (t, d)
-        && t == d
-    {
-        report.error(Action::Dictionary, "Os dois atalhos são iguais.");
+    let parsed: Vec<(Action, Option<Shortcut>)> = Action::ALL
+        .into_iter()
+        .map(|a| {
+            (
+                a,
+                validate_one(a, accelerator(shortcuts, a), os, &mut report),
+            )
+        })
+        .collect();
+    for (i, (action, s)) in parsed.iter().enumerate() {
+        let Some(s) = s else { continue };
+        if parsed[..i]
+            .iter()
+            .any(|(_, other)| other.as_ref() == Some(s))
+        {
+            report.error(*action, "Esse atalho já é usado por outra ação.");
+        }
     }
     report
 }
@@ -197,6 +222,7 @@ fn in_use_message(e: impl std::fmt::Display) -> String {
 struct Active {
     translate: Option<Shortcut>,
     dictionary: Option<Shortcut>,
+    check: Option<Shortcut>,
     /// Pausado enquanto o usuário grava um atalho novo nas configurações.
     paused: bool,
     /// Erros do último registro (ex.: atalho tomado por outro programa ao iniciar).
@@ -204,10 +230,19 @@ struct Active {
 }
 
 impl Active {
+    fn slot(&mut self, action: Action) -> &mut Option<Shortcut> {
+        match action {
+            Action::Translate => &mut self.translate,
+            Action::Dictionary => &mut self.dictionary,
+            Action::Check => &mut self.check,
+        }
+    }
+
     fn pairs(&self) -> impl Iterator<Item = (Action, Shortcut)> {
         [
             (Action::Translate, self.translate),
             (Action::Dictionary, self.dictionary),
+            (Action::Check, self.check),
         ]
         .into_iter()
         .filter_map(|(a, s)| s.map(|s| (a, s)))
@@ -247,11 +282,10 @@ pub fn check_available<R: Runtime>(app: &AppHandle<R>, shortcuts: &Shortcuts) ->
     let gs = app.global_shortcut();
     let state = app.state::<ShortcutState>();
     let active = state.0.lock().unwrap();
-    for (field, accelerator) in [
-        (Action::Translate, &shortcuts.translate),
-        (Action::Dictionary, &shortcuts.dictionary),
-    ] {
-        let Ok(s) = parse(accelerator) else { continue };
+    for field in Action::ALL {
+        let Ok(s) = parse(accelerator(shortcuts, field)) else {
+            continue;
+        };
         let ours = !active.paused && active.pairs().any(|(_, a)| a == s);
         if ours {
             continue;
@@ -273,8 +307,11 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, shortcuts: &Shortcuts) -> Result<()
     if !report.is_ok() {
         return Err(report);
     }
-    let t = parse(&shortcuts.translate).map_err(|_| report.clone())?;
-    let d = parse(&shortcuts.dictionary).map_err(|_| report.clone())?;
+    let mut wanted = Vec::new();
+    for action in Action::ALL {
+        let s = parse(accelerator(shortcuts, action)).map_err(|_| report.clone())?;
+        wanted.push((action, s));
+    }
 
     let gs = app.global_shortcut();
     let state = app.state::<ShortcutState>();
@@ -288,7 +325,7 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, shortcuts: &Shortcuts) -> Result<()
 
     let mut failed = Report::default();
     let mut registered = Vec::new();
-    for (field, s) in [(Action::Translate, t), (Action::Dictionary, d)] {
+    for &(field, s) in &wanted {
         match gs.register(s) {
             Ok(()) => registered.push(s),
             Err(e) => failed.error(field, in_use_message(e)),
@@ -312,8 +349,9 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, shortcuts: &Shortcuts) -> Result<()
             let _ = gs.unregister(s);
         }
     }
-    active.translate = Some(t);
-    active.dictionary = Some(d);
+    for (action, s) in wanted {
+        *active.slot(action) = Some(s);
+    }
     active.status = Report::default();
     Ok(())
 }
@@ -328,21 +366,15 @@ pub fn apply_at_startup<R: Runtime>(app: &AppHandle<R>, shortcuts: &Shortcuts) -
             let mut active = state.0.lock().unwrap();
             // Guarda os atalhos que funcionaram, para não ficar sem nenhum.
             let gs = app.global_shortcut();
-            for (field, accelerator) in [
-                (Action::Translate, &shortcuts.translate),
-                (Action::Dictionary, &shortcuts.dictionary),
-            ] {
+            for field in Action::ALL {
                 let failed = report.errors.iter().any(|i| i.field == field);
                 if failed {
                     continue;
                 }
-                if let Ok(s) = parse(accelerator)
+                if let Ok(s) = parse(accelerator(shortcuts, field))
                     && gs.register(s).is_ok()
                 {
-                    match field {
-                        Action::Translate => active.translate = Some(s),
-                        Action::Dictionary => active.dictionary = Some(s),
-                    }
+                    *active.slot(field) = Some(s);
                 }
             }
             active.status = report;
@@ -377,6 +409,7 @@ mod tests {
         Shortcuts {
             translate: t.into(),
             dictionary: d.into(),
+            check: "Ctrl+Alt+G".into(),
         }
     }
 
@@ -411,6 +444,18 @@ mod tests {
         let r = validate(&pair("CommandOrControl+Alt+T", "CmdOrCtrl+Alt+T"), HOST);
         assert_eq!(r.errors.len(), 1);
         assert_eq!(r.errors[0].field, Action::Dictionary);
+    }
+
+    #[test]
+    fn check_shortcut_cannot_repeat_the_others() {
+        let mut s = pair("Ctrl+Alt+T", "Ctrl+Alt+D");
+        s.check = "Ctrl+Alt+T".into();
+        let r = validate(&s, "windows");
+        assert_eq!(r.errors.len(), 1);
+        assert_eq!(r.errors[0].field, Action::Check);
+        s.check = "Banana".into();
+        let r = validate(&s, "windows");
+        assert_eq!(r.errors[0].field, Action::Check);
     }
 
     #[test]

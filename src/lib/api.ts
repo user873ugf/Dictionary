@@ -2,12 +2,20 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
 export type QueryKind = "empty" | "lookup" | "sentence";
-export type Action = "translate" | "dictionary";
-export type Page = "home" | "history" | "favorites" | "settings" | "about";
+export type Action = "translate" | "dictionary" | "check";
+export type Page = "home" | "check" | "history" | "favorites" | "settings" | "about";
 
 export interface Shortcuts {
   translate: string;
   dictionary: string;
+  check: string;
+}
+
+export interface GrammarSettings {
+  start_with_app: boolean;
+  picky: boolean;
+  portuguese_variant: string;
+  english_variant: string;
 }
 
 export interface Settings {
@@ -17,6 +25,7 @@ export interface Settings {
   data_sources: "open_only" | "allow_licensed";
   autostart: boolean;
   save_history: boolean;
+  grammar: GrammarSettings;
 }
 
 export interface AppInfo {

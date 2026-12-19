@@ -21,6 +21,9 @@ pub const DEFAULT_TRANSLATE_SHORTCUT: &str = "CommandOrControl+Alt+T";
 /// Atalho de abrir o texto selecionado no dicionário.
 pub const DEFAULT_DICTIONARY_SHORTCUT: &str = "CommandOrControl+Alt+D";
 
+/// Atalho de corrigir o texto selecionado (corretor, função 3).
+pub const DEFAULT_CHECK_SHORTCUT: &str = "CommandOrControl+Alt+G";
+
 /// Fontes de dados aceitas. Padrão: só fontes abertas (Wiktionary, WordNet,
 /// Tatoeba, OPUS). Dicionários comerciais exigiriam licença paga.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +38,33 @@ pub enum DataSourcePolicy {
 pub struct Shortcuts {
     pub translate: String,
     pub dictionary: String,
+    pub check: String,
+}
+
+/// Opções do corretor de texto.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GrammarSettings {
+    /// Abrir o servidor do LanguageTool junto com o app (senão, só no
+    /// primeiro uso, que então demora alguns segundos a mais).
+    pub start_with_app: bool,
+    /// Modo rigoroso: mais regras de estilo e tipografia.
+    pub picky: bool,
+    /// Variante usada quando o texto é detectado como português.
+    pub portuguese_variant: String,
+    /// Variante usada quando o texto é detectado como inglês.
+    pub english_variant: String,
+}
+
+impl Default for GrammarSettings {
+    fn default() -> Self {
+        GrammarSettings {
+            start_with_app: true,
+            picky: false,
+            portuguese_variant: "pt-BR".into(),
+            english_variant: "en-US".into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +80,7 @@ pub struct Settings {
     pub autostart: bool,
     /// Guardar as consultas no histórico.
     pub save_history: bool,
+    pub grammar: GrammarSettings,
 }
 
 impl Default for Shortcuts {
@@ -57,6 +88,7 @@ impl Default for Shortcuts {
         Shortcuts {
             translate: DEFAULT_TRANSLATE_SHORTCUT.to_string(),
             dictionary: DEFAULT_DICTIONARY_SHORTCUT.to_string(),
+            check: DEFAULT_CHECK_SHORTCUT.to_string(),
         }
     }
 }
@@ -92,6 +124,7 @@ impl Default for Settings {
             data_sources: DataSourcePolicy::OpenOnly,
             autostart: true,
             save_history: true,
+            grammar: GrammarSettings::default(),
         }
     }
 }
@@ -104,6 +137,8 @@ mod tests {
     fn default_shortcuts_are_distinct() {
         let s = Settings::default();
         assert_ne!(s.shortcuts.translate, s.shortcuts.dictionary);
+        assert_ne!(s.shortcuts.check, s.shortcuts.translate);
+        assert_ne!(s.shortcuts.check, s.shortcuts.dictionary);
     }
 
     #[test]
@@ -134,6 +169,9 @@ mod tests {
         assert!(!s.autostart);
         assert!(s.save_history);
         assert_eq!(s.target_language, Language::Pt);
+        // Arquivos de versões anteriores ganham o atalho e as opções do corretor.
+        assert_eq!(s.shortcuts.check, DEFAULT_CHECK_SHORTCUT);
+        assert_eq!(s.grammar, GrammarSettings::default());
     }
 
     #[test]
