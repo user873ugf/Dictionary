@@ -85,6 +85,7 @@ crates/
   doc-text/             # texto de arquivos .txt, .docx e .pdf para a aba Traduzir
   history-core/         # histórico unificado (SQLite) e estatísticas
   flashcards-core/      # flashcards do histórico, CSV para o Anki e baralhos (SQLite)
+  mcp-core/             # servidor MCP: protocolo, ferramentas e ponte stdio → app
 builder/                # CLI que gera os pacotes .sqlite (fase 2)
 data/                   # dumps e pacotes gerados (fora do Git)
 docs/                   # decisões e arquitetura
@@ -284,6 +285,74 @@ cargo test -p grammar-core --release -- --ignored --nocapture   # testa com o se
 Com o corretor aberto, o app usa de 500 MB a 1 GB de memória a mais (o Java fica limitado a 1 GB).
 A primeira verificação de cada idioma carrega as regras; o app faz isso ao abrir o corretor.
 No Windows, o Java roda sem janela e fecha junto com o app, mesmo se o app travar.
+
+## Claude e outros assistentes (MCP)
+
+O app tem um servidor [MCP](https://modelcontextprotocol.io/) local. Com ele ligado, o Claude
+Desktop (e o Claude Code, o ChatGPT desktop, o Gemini CLI e outros clientes MCP) enxerga as
+funções do dicionário como ferramentas. Dá para pedir, por exemplo: "pega os 30 erros que mais
+cometi este mês e cria flashcards com a regra e um exemplo". O assistente lê os erros, escreve os
+cartões, cria o baralho no app e exporta o CSV para o Anki.
+
+**Ferramentas.** Leitura: `estado_do_app`, `buscar_historico`, `estatisticas`,
+`erros_do_corretor`, `listar_favoritos`, `consultar_verbete`, `traduzir_palavra`,
+`conjugar_verbo`, `traduzir_texto`, `corrigir_texto`, `gerar_cartoes` (prévia, não salva),
+`listar_baralhos` e `ver_baralho`. Escrita: `salvar_favorito`, `criar_baralho`,
+`adicionar_cartoes` e `exportar_baralho_csv` (grava na pasta Downloads). As consultas feitas pelo
+assistente não entram no histórico nem nas Estatísticas.
+
+**Permissão.** Em **Configurações › Claude e assistentes (MCP)**: *Desligado* (padrão), *Somente
+leitura* (as ferramentas de escrita nem aparecem para o assistente) ou *Leitura e escrita*. Vale na
+hora, sem reiniciar o app. Nenhuma chave de API fica no app: quem pensa é o assistente.
+
+**Como funciona.** O cliente abre `Dicionario.exe --mcp`. Esse processo não abre janela: ele liga o
+stdio ao app que está na bandeja por uma conexão em `127.0.0.1` protegida por uma chave aleatória
+(gravada em `mcp.json` na pasta de dados do app e trocada a cada vez que o app abre). Se o app
+estiver fechado, ele é aberto na bandeja. Assim o servidor usa os dicionários, o tradutor e o
+corretor já carregados, e o que o assistente grava aparece na hora na janela. Nada sai do
+computador além do que o próprio assistente manda para a nuvem dele.
+
+### Ligar no Claude Desktop (Windows)
+
+1. Instale o [Claude Desktop](https://claude.ai/download) e abra-o uma vez.
+2. No Dicionário, abra **Configurações › Claude e assistentes (MCP)**, escolha *Somente leitura* ou
+   *Leitura e escrita* e clique em **Salvar**. A seção mostra "Servidor ligado neste computador".
+3. Clique em **Adicionar ao Claude Desktop**. O app põe o servidor `dicionario` no
+   `claude_desktop_config.json` sem mexer nos outros servidores e guarda uma cópia do arquivo
+   anterior em `claude_desktop_config.json.bak`. Ele procura o arquivo nos dois lugares que o
+   Claude usa no Windows: `%APPDATA%\Claude` (instalador `.exe`) e
+   `%LOCALAPPDATA%\Packages\Claude_…\LocalCache\Roaming\Claude` (Microsoft Store/MSIX).
+4. Feche o Claude Desktop pelo ícone da bandeja (**Sair**; fechar a janela não basta) e abra de
+   novo. Em **Configurações › Desenvolvedor** (ou no menu de ferramentas da conversa) aparece
+   `dicionario` com as ferramentas.
+5. Peça algo, como "quais palavras eu mais busquei esta semana?". Na primeira vez, o Claude pede
+   permissão para cada ferramenta.
+
+À mão, em vez do passo 3: no Claude Desktop, **Configurações › Desenvolvedor › Editar
+configuração**, e cole o trecho do botão **Copiar configuração** (ou junte-o ao `mcpServers` que já
+existir):
+
+```json
+{
+  "mcpServers": {
+    "dicionario": {
+      "command": "C:\\caminho\\para\\Dicionario.exe",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+No Claude Code: `claude mcp add dicionario -- "C:\caminho\para\Dicionario.exe" --mcp`.
+
+Se o app mudar de pasta, a seção avisa e o botão vira **Atualizar no Claude Desktop**. Se o MCP
+estiver desligado ou o app não abrir, o servidor continua respondendo com uma única ferramenta,
+`estado_do_app`, que explica ao assistente o que o usuário precisa fazer. O log do servidor fica
+em **Configurações › Desenvolvedor › dicionario › Abrir log** no Claude Desktop.
+
+Para testar sem o Claude, com o app aberto (`npm run tauri dev`) e o MCP ligado, o
+[MCP Inspector](https://github.com/modelcontextprotocol/inspector) abre uma página com as
+ferramentas: `npx @modelcontextprotocol/inspector target\debug\dicionario.exe --mcp`.
 
 ## Decisões padrão
 

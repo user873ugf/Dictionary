@@ -20,3 +20,16 @@ Observações:
   versão instalada (release) ou quando o usuário salva a tela de
   configurações. Assim o `npm run tauri dev` não registra o executável de
   teste no início do Windows.
+
+## Servidor MCP (fase 7B)
+
+- O servidor é o próprio executável com `--mcp`, e não um segundo programa: não precisa de
+  instalador à parte, e o caminho para o Claude Desktop é o do app. Esse processo é só uma ponte
+  (stdio ↔ `127.0.0.1` com chave aleatória) para o app aberto, que já tem dicionários, tradutor e
+  corretor carregados; abrir tudo de novo a cada conversa levaria segundos e o dobro de memória.
+- Começa desligado. "Somente leitura" esconde as ferramentas de escrita do assistente, em vez de só
+  recusá-las.
+- As consultas feitas pelo MCP não entram no histórico, para as Estatísticas mostrarem só o que o
+  usuário buscou.
+- O protocolo atende as duas gerações do MCP: com `initialize` (até 2025-11-25, a que o Claude
+  Desktop usa) e sem estado (2026-07-28, com `server/discover`).

@@ -10,6 +10,7 @@
     type Settings,
     type SettingsView,
   } from "../api";
+  import McpConnect from "./McpConnect.svelte";
   import ShortcutInput from "./ShortcutInput.svelte";
 
   let view = $state<SettingsView | null>(null);
@@ -18,6 +19,20 @@
   let saved = $state<string | null>(null);
   let saving = $state(false);
   let loadError = $state<string | null>(null);
+
+  const MCP_MODES: { value: Settings["mcp"]; label: string; help: string }[] = [
+    { value: "off", label: "Desligado", help: "Nenhum assistente acessa o app." },
+    {
+      value: "read_only",
+      label: "Somente leitura",
+      help: "Lê o histórico, as estatísticas, os favoritos e os baralhos; busca, traduz e corrige.",
+    },
+    {
+      value: "read_write",
+      label: "Leitura e escrita",
+      help: "Também salva favoritos, cria baralhos de flashcards e exporta o CSV para o Anki.",
+    },
+  ];
 
   const ACTIONS: { field: Action; label: string }[] = [
     { field: "translate", label: "Traduzir seleção" },
@@ -189,6 +204,30 @@
     <p class="help after">Variantes usadas quando o idioma do texto é detectado.</p>
   </section>
 
+  <section class="card">
+    <h2>Claude e assistentes (MCP)</h2>
+    <p class="help">
+      Deixa o Claude Desktop (e outros assistentes com MCP) usar o app: “cria flashcards com os erros
+      que mais cometi este mês”. Tudo roda neste computador; o assistente só chega aos dados enquanto o
+      app está aberto.
+    </p>
+    <div class="modes" role="radiogroup" aria-label="Acesso do MCP">
+      {#each MCP_MODES as mode (mode.value)}
+        <label class="mode">
+          <input
+            type="radio"
+            name="mcp"
+            value={mode.value}
+            bind:group={draft.mcp}
+            onchange={() => (saved = null)}
+          />
+          <span><strong>{mode.label}</strong><small>{mode.help}</small></span>
+        </label>
+      {/each}
+    </div>
+    <McpConnect saved={view.settings.mcp} />
+  </section>
+
   <div class="actions">
     <button type="button" class="secondary" onclick={restoreDefaults}>Restaurar atalhos padrão</button>
     <button
@@ -262,6 +301,24 @@
   .variants select {
     font: inherit;
     margin-left: 0.4rem;
+  }
+  .modes {
+    display: grid;
+    gap: 0.5rem;
+  }
+  .mode {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    cursor: pointer;
+  }
+  .mode input {
+    margin-top: 0.25rem;
+  }
+  .mode small {
+    display: block;
+    opacity: 0.7;
+    font-size: 0.88rem;
   }
   .toggle + .issue {
     margin-left: 0;

@@ -26,6 +26,37 @@ export interface Settings {
   autostart: boolean;
   save_history: boolean;
   grammar: GrammarSettings;
+  /** Servidor MCP para o Claude Desktop e outros assistentes. */
+  mcp: McpAccess;
+}
+
+export type McpAccess = "off" | "read_only" | "read_write";
+
+/** Um `claude_desktop_config.json` encontrado no PC (veja `src-tauri/src/mcp.rs`). */
+export interface ClaudeConfig {
+  path: string;
+  exists: boolean;
+  configured: boolean;
+  outdated: boolean;
+}
+
+export interface McpView {
+  access: McpAccess;
+  listening: boolean;
+  error: string | null;
+  command: string;
+  args: string[];
+  config_snippet: string;
+  claude_configs: ClaudeConfig[];
+}
+
+export function mcpStatus(): Promise<McpView> {
+  return invoke<McpView>("mcp_status");
+}
+
+/** Põe o servidor no Claude Desktop. Devolve os arquivos gravados. */
+export function mcpAddToClaude(): Promise<string[]> {
+  return invoke<string[]>("mcp_add_to_claude");
 }
 
 export interface AppInfo {
