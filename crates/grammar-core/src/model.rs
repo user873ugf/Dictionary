@@ -108,6 +108,9 @@ pub struct Issue {
     pub sentence: String,
     /// Links com explicações (Wikipédia, blog do LanguageTool).
     pub urls: Vec<String>,
+    /// Variante em que o trecho foi verificado ("pt-BR"). Num texto com
+    /// vários idiomas, cada frase tem o seu.
+    pub language: String,
 }
 
 /// Resultado de uma verificação.
@@ -122,6 +125,9 @@ pub struct CheckResult {
     pub issues: Vec<Issue>,
     /// O LanguageTool parou antes do fim (texto grande demais ou tempo).
     pub incomplete: bool,
+    /// Idioma de cada frase, quando o app detectou frase por frase (vazio
+    /// quando o idioma foi escolhido).
+    pub spans: Vec<crate::multi::LangSpan>,
 }
 
 /// Sugestões guardadas por erro; o LanguageTool às vezes manda dezenas.
@@ -209,6 +215,7 @@ pub fn slice_utf16(text: &str, start: usize, len: usize) -> String {
 pub fn parse_check(json: &str, text: &str, requested: Option<&str>) -> Result<CheckResult, String> {
     let r: LtResponse = serde_json::from_str(json)
         .map_err(|e| format!("resposta inesperada do LanguageTool: {e}"))?;
+    let language = r.language.code;
     let issues = r
         .matches
         .into_iter()
@@ -233,15 +240,17 @@ pub fn parse_check(json: &str, text: &str, requested: Option<&str>) -> Result<Ch
                 issue_type: m.rule.issue_type,
                 sentence: m.sentence,
                 urls: m.rule.urls.into_iter().map(|v| v.value).collect(),
+                language: language.clone(),
             }
         })
         .collect();
     Ok(CheckResult {
-        language: r.language.code,
+        language,
         language_name: r.language.name,
         detected: matches!(requested, None | Some("auto")),
         issues,
         incomplete: r.warnings.is_some_and(|w| w.incomplete_results),
+        spans: Vec::new(),
     })
 }
 

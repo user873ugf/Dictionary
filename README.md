@@ -86,6 +86,8 @@ crates/
   history-core/         # histórico unificado (SQLite) e estatísticas
   flashcards-core/      # flashcards do histórico, CSV para o Anki e baralhos (SQLite)
   mcp-core/             # servidor MCP: protocolo, ferramentas e ponte stdio → app
+  grammar-core/         # corretor: LanguageTool local, verificação frase por frase
+  lang-detect/          # idioma de cada frase (Lingua, offline) para o corretor
 builder/                # CLI que gera os pacotes .sqlite (fase 2)
 data/                   # dumps e pacotes gerados (fora do Git)
 docs/                   # decisões e arquitetura
@@ -269,8 +271,37 @@ liga as regras de falsos amigos.
   lista fica em `grammar.json` na pasta de dados do app e pode ser editada na aba.
 - Cada erro das verificações entra uma vez no histórico (tipo correção), com a sugestão aceita.
   A aba mostra o histórico de erros, e eles aparecem nas Estatísticas.
-- Em **Configurações**: abrir o corretor junto com o app, modo rigoroso (mais regras de estilo)
-  e as variantes usadas na detecção (pt-BR/pt-PT, en-US/en-GB…).
+- Em **Configurações**: abrir o corretor junto com o app, modo rigoroso (mais regras de estilo),
+  as variantes usadas na detecção (pt-BR/pt-PT, en-US/en-GB…) e os idiomas em que você escreve.
+
+### Vários idiomas no mesmo texto
+
+Com "Detectar idioma", o app não manda o texto inteiro num idioma só: ele divide o texto em frases
+e descobre o idioma de cada uma com o [Lingua](https://github.com/pemistahl/lingua-rs) (Apache 2.0),
+que roda offline com os modelos dentro do executável, escolhendo só entre os idiomas ligados em
+**Configurações** (português e inglês por padrão; também espanhol, francês, alemão e italiano).
+Cada trecho vai ao LanguageTool no seu idioma, então "Ontem fui ao mercado. I bought some apples."
+é corrigido metade em português e metade em inglês.
+
+- Frases com menos de 3 palavras ou 12 letras ("Ok!", "Valeu", "Tudo bem?") são curtas demais para
+  o detector: seguem o idioma das frases vizinhas, a não ser que o detector tenha certeza (90%) de
+  que são de outro idioma, como "See you!" num texto em português; aí não são verificadas.
+- Frases longas sem um idioma claro (60% português, 40% inglês) também seguem as vizinhas.
+- Sem vizinhas (o texto todo é uma frase curta), a aba Corrigir e o atalho usam o idioma mais
+  provável, porque a verificação foi pedida. O corretor que acompanha a digitação (fase 8B) não
+  aponta nada nesses casos.
+- Uma palavra marcada como erro de ortografia que existe no dicionário de outro idioma ligado
+  ("deploy", "feedback" num texto em português; "saudade" num texto em inglês) não conta como erro.
+  Se ela só estiver sem acento ("nao", "voce"), continua marcada. Os dicionários são o `pt.sqlite` e
+  o `en.sqlite`; os outros idiomas não têm essa conferência.
+- A aba Corrigir mostra o idioma de cada frase, o motivo (detectado, pelas vizinhas, curta demais)
+  e a confiança do detector, para conferir. Escolher um idioma no seletor desliga a detecção.
+
+Para ver o que o detector decide, sem abrir o app:
+
+```sh
+cargo run -p lang-detect --example probe -- "Valeu! Can you send me the file?"
+```
 
 O pacote é opcional (~310 MB): o botão "Baixar o corretor" da aba Corrigir baixa o LanguageTool e
 um Java só para ele (Eclipse Temurin 21, conferido pelo SHA-256 do Adoptium) para

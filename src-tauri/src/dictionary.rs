@@ -163,6 +163,16 @@ pub async fn with_packs<T: Send + 'static>(
     with_loaded(app, move |loaded| f(&loaded.library, &loaded.bilingual)).await
 }
 
+/// Roda `f` com os pacotes monolíngues, esperando a carga terminar. Só
+/// para código que já roda fora da thread principal (o corretor).
+pub fn with_library_blocking<R: Runtime, T>(
+    app: &AppHandle<R>,
+    f: impl FnOnce(&Library) -> T,
+) -> T {
+    let state = app.state::<SharedDict>().inner().clone();
+    f(&state.wait().library)
+}
+
 /// Idioma, lema e classe gramatical de uma palavra, para o histórico e as
 /// Estatísticas. `None` se não há pacotes abertos (dá para tentar depois);
 /// sem verbete, um `WordInfo` vazio.

@@ -13,7 +13,9 @@ import {
   grammarCheck,
   grammarSetRule,
   grammarSetWord,
+  shiftSpans,
   withoutIssue,
+  type LangSpan,
   type CheckResponse,
   type GrammarIssue,
   type GrammarStatus,
@@ -53,6 +55,8 @@ export class CheckSession {
   checkedText = $state<string | null>(null);
   result = $state<CheckResponse | null>(null);
   issues = $state<GrammarIssue[]>([]);
+  /** Idioma de cada frase de `checkedText` (com "Detectar idioma"). */
+  spans = $state<LangSpan[]>([]);
   loading = $state(false);
   error = $state<string | null>(null);
   /** Índice do erro selecionado em `issues`. */
@@ -78,6 +82,7 @@ export class CheckSession {
     this.checkedText = null;
     this.result = null;
     this.issues = [];
+    this.spans = [];
     this.error = null;
     this.selected = null;
     this.loading = false;
@@ -96,6 +101,7 @@ export class CheckSession {
       this.checkedText = null;
       this.result = null;
       this.issues = [];
+      this.spans = [];
       return;
     }
     this.loading = true;
@@ -105,6 +111,7 @@ export class CheckSession {
       if (seq !== this.#seq) return;
       this.result = result;
       this.issues = result.issues;
+      this.spans = result.spans ?? [];
       this.checkedText = text;
       this.selected = null;
       if (record) for (const issue of result.issues) void this.#record(issue, null);
@@ -128,7 +135,7 @@ export class CheckSession {
     this.#recorded.set(key, null);
     try {
       const id = await recordCorrection({
-        language: this.result?.language ?? "",
+        language: issue.language || this.result?.language || "",
         category: issue.category,
         rule_id: issue.rule_id,
         rule: issue.rule,
@@ -148,6 +155,7 @@ export class CheckSession {
     const issue = this.issues[index];
     if (!issue || this.stale) return;
     const next = applyReplacement(this.text, this.issues, index, replacement);
+    this.spans = shiftSpans(this.spans, issue.offset, issue.length, replacement.length);
     this.text = next.text;
     this.checkedText = next.text;
     this.issues = next.issues;
@@ -159,6 +167,9 @@ export class CheckSession {
   replaceAll(visible: (issue: GrammarIssue) => boolean) {
     if (this.stale) return;
     const next = applyAll(this.text, this.issues, visible);
+    for (const { issue, replacement } of next.applied) {
+      this.spans = shiftSpans(this.spans, issue.offset, issue.length, replacement.length);
+    }
     this.text = next.text;
     this.checkedText = next.text;
     this.issues = next.issues;

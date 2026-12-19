@@ -34,6 +34,26 @@
     },
   ];
 
+  /** Idiomas que o detector de idioma do corretor conhece. */
+  const WRITING_LANGUAGES: { code: string; label: string }[] = [
+    { code: "pt", label: "Português" },
+    { code: "en", label: "Inglês" },
+    { code: "es", label: "Espanhol" },
+    { code: "fr", label: "Francês" },
+    { code: "de", label: "Alemão" },
+    { code: "it", label: "Italiano" },
+  ];
+
+  function toggleLanguage(code: string, on: boolean) {
+    if (!draft) return;
+    const current = draft.grammar.languages;
+    const next = on ? [...current.filter((c) => c !== code), code] : current.filter((c) => c !== code);
+    // Pelo menos um idioma fica ligado.
+    if (next.length === 0) return;
+    draft.grammar.languages = WRITING_LANGUAGES.map((l) => l.code).filter((c) => next.includes(c));
+    saved = null;
+  }
+
   const ACTIONS: { field: Action; label: string }[] = [
     { field: "translate", label: "Traduzir seleção" },
     { field: "dictionary", label: "Abrir no dicionário" },
@@ -202,6 +222,29 @@
       </label>
     </div>
     <p class="help after">Variantes usadas quando o idioma do texto é detectado.</p>
+    <h3 class="sub">Idiomas em que você escreve</h3>
+    <div class="langs" role="group" aria-label="Idiomas em que você escreve">
+      {#each WRITING_LANGUAGES as l (l.code)}
+        {@const on = draft.grammar.languages.includes(l.code)}
+        <label class="toggle">
+          <input
+            type="checkbox"
+            checked={on}
+            disabled={on && draft.grammar.languages.length === 1}
+            onchange={(e) => toggleLanguage(l.code, e.currentTarget.checked)}
+          />
+          {l.label}
+        </label>
+      {/each}
+    </div>
+    <p class="help after">
+      Com “Detectar idioma”, o corretor descobre o idioma de cada frase entre estes, offline, e
+      corrige cada uma no seu idioma: uma mensagem com uma frase em português e outra em inglês não
+      vira uma lista de erros. Frases curtas demais (“Ok!”, “Valeu”) seguem o idioma das vizinhas.
+      Uma palavra de outro idioma ligado no meio da frase (“deploy”, “feedback”) não é marcada se
+      estiver no dicionário dele (há dicionários de português e inglês). Menos idiomas ligados
+      deixam a detecção mais certeira.
+    </p>
   </section>
 
   <section class="card">
@@ -292,6 +335,15 @@
   }
   .spaced {
     margin-top: 0.8rem;
+  }
+  .sub {
+    font-size: 1rem;
+    margin: 1.2rem 0 0.5rem;
+  }
+  .langs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1.2rem;
   }
   .variants {
     display: flex;

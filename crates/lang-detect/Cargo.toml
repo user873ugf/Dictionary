@@ -1,0 +1,22 @@
+[package]
+name = "lang-detect"
+description = "Detecção de idioma por frase (Lingua, offline) para o corretor."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+# Só os modelos dos idiomas que o corretor oferece (cerca de 15 MB no executável).
+lingua = { version = "1.8", default-features = false, features = [
+    "english",
+    "french",
+    "german",
+    "italian",
+    "portuguese",
+    "spanish",
+] }
+
+[dev-dependencies]
+serde_json.workspace = true

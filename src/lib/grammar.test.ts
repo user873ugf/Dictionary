@@ -4,10 +4,13 @@ import {
   applyReplacement,
   categoryInfo,
   countByCategory,
+  languageSummary,
   segments,
+  shiftSpans,
   withoutIssue,
   type Category,
   type GrammarIssue,
+  type LangSpan,
 } from "./grammar";
 
 function issue(offset: number, length: number, category: Category, replacements: string[] = []): GrammarIssue {
@@ -25,8 +28,31 @@ function issue(offset: number, length: number, category: Category, replacements:
     issue_type: "",
     sentence: "",
     urls: [],
+    language: "pt-BR",
   };
 }
+
+function span(offset: number, length: number, language: string | null): LangSpan {
+  return { offset, length, language, basis: language ? "detected" : "too_short", confidence: 0.9 };
+}
+
+describe("idioma de cada frase", () => {
+  it("conta as frases por idioma, com as não verificadas no fim", () => {
+    const spans = [span(0, 5, "pt-BR"), span(6, 3, null), span(10, 5, "en-US"), span(16, 5, "pt-BR")];
+    expect(languageSummary(spans)).toEqual([
+      { language: "pt-BR", sentences: 2 },
+      { language: "en-US", sentences: 1 },
+      { language: null, sentences: 1 },
+    ]);
+  });
+
+  it("desloca as frases depois de aplicar uma sugestão", () => {
+    const spans = [span(0, 10, "pt-BR"), span(11, 8, "en-US")];
+    // "fui" (3) → "foram" (5) na posição 4 da primeira frase.
+    expect(shiftSpans(spans, 4, 3, 5)).toEqual([span(0, 12, "pt-BR"), span(13, 8, "en-US")]);
+    expect(shiftSpans(spans, 4, 3, 3)).toBe(spans);
+  });
+});
 
 const TEXT = "Eu fui no mercado , mais não comprei umm pão.";
 // "no" (7,2) gramática; " ," (17,2) tipografia; "mais" (20,4) confusão; "umm" (37,3) ortografia.

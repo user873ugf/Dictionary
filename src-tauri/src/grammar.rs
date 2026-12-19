@@ -13,7 +13,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use dict_core::Library;
 use grammar_core::{CheckRequest, CheckResult, Install, LanguageInfo, Progress, Server};
+use lang_detect::{Detector, Lang};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
@@ -77,6 +79,8 @@ pub struct GrammarState {
     changed: Condvar,
     cancel_install: AtomicBool,
     personal: Mutex<Personal>,
+    /// Detector de idioma dos idiomas ligados (refeito quando a lista muda).
+    detector: Mutex<Option<Arc<Detector>>>,
 }
 
 pub type SharedGrammar = Arc<GrammarState>;
@@ -95,6 +99,7 @@ impl Default for GrammarState {
             changed: Condvar::new(),
             cancel_install: AtomicBool::new(false),
             personal: Mutex::new(Personal::default()),
+            detector: Mutex::new(None),
         }
     }
 }
@@ -390,7 +395,46 @@ pub fn request(
     }
 }
 
-/// Verifica um texto. Sem `language` (ou com `"auto"`), detecta o idioma.
+/// Detector dos idiomas pedidos, reaproveitado entre as verificações.
+fn detector_for(st: &GrammarState, languages: &[Lang]) -> Arc<Detector> {
+    let mut slot = st.detector.lock().unwrap();
+    if let Some(d) = slot.as_ref()
+        && d.languages() == Detector::normalize(languages).as_slice()
+    {
+        return d.clone();
+    }
+    let d = Arc::new(Detector::new(languages));
+    *slot = Some(d.clone());
+    d
+}
+
+/// Uma palavra marcada como erro de ortografia em `lang` é de outro idioma
+/// ligado: está no dicionário dele e não é só um acento faltando no idioma
+/// do texto ("nao" continua erro, mesmo que exista em outro idioma).
+pub fn is_foreign_word(lib: &Library, word: &str, lang: Lang, enabled: &[Lang]) -> bool {
+    let key = dict_core::lookup_key(word);
+    if key.chars().count() < 2 {
+        return false;
+    }
+    let dict = |l: Lang| dict_core::Language::from_code(l.code()).and_then(|l| lib.get(l));
+    if let Some(own) = dict(lang)
+        && !own.index().same_without_accents(&key).is_empty()
+    {
+        return false;
+    }
+    enabled
+        .iter()
+        .filter(|l| **l != lang)
+        .filter_map(|l| dict(*l))
+        .any(|d| d.index().contains(&key))
+}
+
+/// Verifica um texto. Sem `language` (ou com `"auto"`), detecta o idioma de
+/// cada frase entre os ligados nas Configurações e verifica cada trecho no
+/// seu idioma; frases curtas demais para saber o idioma, sem frases vizinhas
+/// que deem o contexto, recebem o idioma mais provável (o usuário pediu a
+/// verificação). Nos dois casos, palavras de outro idioma ligado que estão
+/// no dicionário dele não contam como erro de ortografia.
 #[tauri::command]
 pub async fn grammar_check(
     app: AppHandle,
@@ -407,12 +451,42 @@ pub async fn grammar_check(
     tauri::async_runtime::spawn_blocking(move || {
         let st = state(&app);
         let personal = st.personal.lock().unwrap().clone();
-        let req = request(text, language, &settings, &personal);
+        let languages = settings.detect_languages();
+        let explicit = language.filter(|l| !l.is_empty() && l != "auto");
         let server = ready_server(&app)?;
         let begin = Instant::now();
-        let result = server.check(&req)?;
+        let result = match explicit {
+            Some(code) => server.check(&request(text, Some(code), &settings, &personal))?,
+            None => {
+                let detector = detector_for(&st, &languages);
+                let options = lang_detect::Options {
+                    guess_when_alone: true,
+                    ..Default::default()
+                };
+                grammar_core::check_by_sentence(
+                    &text,
+                    &detector,
+                    &options,
+                    |l| settings.variant(l),
+                    |part, code| {
+                        server.check(&request(
+                            part.to_string(),
+                            Some(code.to_string()),
+                            &settings,
+                            &personal,
+                        ))
+                    },
+                )?
+            }
+        };
+        let result = grammar_core::without_personal_words(result, &personal.word_keys());
+        let result = crate::dictionary::with_library_blocking(&app, |lib| {
+            grammar_core::without_foreign_words(result, |word, lang| {
+                is_foreign_word(lib, word, lang, &languages)
+            })
+        });
         Ok(CheckResponse {
-            result: grammar_core::without_personal_words(result, &personal.word_keys()),
+            result,
             elapsed_ms: begin.elapsed().as_millis() as u64,
         })
     })
@@ -620,6 +694,75 @@ mod tests {
         fs::write(&path, "{ quebrado").unwrap();
         assert_eq!(load_personal(&path), Personal::default());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Pacote de dicionário mínimo com estas palavras (verbetes) e flexões.
+    fn tiny_pack(dir: &Path, lang: &str, words: &[&str], forms: &[&str]) -> dict_core::Dictionary {
+        let path = dir.join(format!("{lang}.sqlite"));
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(dict_core::schema::SCHEMA_SQL).unwrap();
+        conn.execute(
+            "INSERT INTO meta (key, value) VALUES ('schema_version', ?1), ('language', ?2)",
+            [
+                dict_core::schema::SCHEMA_VERSION.to_string(),
+                lang.to_string(),
+            ],
+        )
+        .unwrap();
+        for w in words {
+            conn.execute(
+                "INSERT INTO entries (word, word_key, pos) VALUES (?1, ?2, 'noun')",
+                [*w, &dict_core::lookup_key(w)],
+            )
+            .unwrap();
+        }
+        for f in forms {
+            conn.execute(
+                "INSERT INTO forms (form_key, form, lemma, pos) VALUES (?1, ?1, 'x', 'verb')",
+                [*f],
+            )
+            .unwrap();
+        }
+        drop(conn);
+        dict_core::Dictionary::open(&path).unwrap()
+    }
+
+    #[test]
+    fn foreign_words_come_from_the_other_dictionaries() {
+        let dir = std::env::temp_dir().join(format!("dicionario-foreign-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let lib = Library::new(vec![
+            tiny_pack(&dir, "pt", &["não", "mercado", "saudade"], &["valeu"]),
+            tiny_pack(&dir, "en", &["deploy", "feature", "nao", "a"], &[]),
+        ]);
+        let both = [Lang::Pt, Lang::En];
+        // Palavra inglesa num texto em português, e o contrário (flexão).
+        assert!(is_foreign_word(&lib, "deploy", Lang::Pt, &both));
+        assert!(is_foreign_word(&lib, "Feature", Lang::Pt, &both));
+        assert!(is_foreign_word(&lib, "Valeu", Lang::En, &both));
+        assert!(is_foreign_word(&lib, "saudade", Lang::En, &both));
+        // Erro de verdade: não está em nenhum dicionário.
+        assert!(!is_foreign_word(&lib, "mercadu", Lang::Pt, &both));
+        // Só falta o acento: continua erro, mesmo existindo em inglês.
+        assert!(!is_foreign_word(&lib, "nao", Lang::Pt, &both));
+        // Uma letra só não conta.
+        assert!(!is_foreign_word(&lib, "a", Lang::Pt, &both));
+        // Inglês desligado: "deploy" continua erro.
+        assert!(!is_foreign_word(&lib, "deploy", Lang::Pt, &[Lang::Pt]));
+        drop(lib);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn detector_is_reused_until_the_languages_change() {
+        let st = GrammarState::default();
+        let a = detector_for(&st, &[Lang::Pt, Lang::En]);
+        let b = detector_for(&st, &[Lang::En, Lang::Pt]);
+        assert!(Arc::ptr_eq(&a, &b));
+        let c = detector_for(&st, &[Lang::Pt, Lang::Es]);
+        assert!(!Arc::ptr_eq(&a, &c));
+        assert_eq!(c.languages(), [Lang::Pt, Lang::Es]);
     }
 
     #[test]

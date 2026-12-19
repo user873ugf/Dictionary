@@ -27,6 +27,21 @@ export interface GrammarIssue {
   issue_type: string;
   sentence: string;
   urls: string[];
+  /** Variante em que o trecho foi verificado ("pt-BR"); cada frase tem a sua. */
+  language: string;
+}
+
+/** Por que uma frase ficou com (ou sem) idioma. */
+export type LangBasis = "only" | "detected" | "context" | "guess" | "too_short" | "uncertain";
+
+/** Idioma de uma frase, quando o idioma foi detectado frase por frase. */
+export interface LangSpan {
+  offset: number;
+  length: number;
+  /** Variante usada; null: a frase não foi verificada. */
+  language: string | null;
+  basis: LangBasis;
+  confidence: number;
 }
 
 export interface CheckResponse {
@@ -35,6 +50,8 @@ export interface CheckResponse {
   detected: boolean;
   issues: GrammarIssue[];
   incomplete: boolean;
+  /** Vazio quando o idioma foi escolhido. */
+  spans: LangSpan[];
   elapsed_ms: number;
 }
 
@@ -196,6 +213,47 @@ export function languageLabel(code: string): string {
     "it": "Italiano",
   };
   return known[code] ?? code;
+}
+
+// ---- Idioma de cada frase ----
+
+export const BASIS_LABELS: Record<LangBasis, string> = {
+  only: "único idioma ligado",
+  detected: "detectado",
+  context: "pelas frases vizinhas",
+  guess: "palpite (frase curta)",
+  too_short: "curta demais, não verificada",
+  uncertain: "idioma incerto, não verificada",
+};
+
+export interface LanguageCount {
+  /** Variante ou null (frases não verificadas). */
+  language: string | null;
+  sentences: number;
+}
+
+/** Quantas frases de cada idioma (as não verificadas por último). */
+export function languageSummary(spans: LangSpan[]): LanguageCount[] {
+  const counts = new Map<string | null, number>();
+  for (const s of spans) counts.set(s.language, (counts.get(s.language) ?? 0) + 1);
+  return [...counts]
+    .map(([language, sentences]) => ({ language, sentences }))
+    .sort((a, b) => {
+      if (a.language === null) return 1;
+      if (b.language === null) return -1;
+      return b.sentences - a.sentences;
+    });
+}
+
+/** Desloca os trechos de idioma depois de uma troca no texto (aplicar sugestão). */
+export function shiftSpans(spans: LangSpan[], at: number, removed: number, added: number): LangSpan[] {
+  const delta = added - removed;
+  if (delta === 0) return spans;
+  return spans.map((s) => {
+    if (s.offset >= at + removed) return { ...s, offset: s.offset + delta };
+    if (s.offset + s.length >= at) return { ...s, length: Math.max(0, s.length + delta) };
+    return s;
+  });
 }
 
 // ---- Trechos e sugestões ----

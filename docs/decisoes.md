@@ -33,3 +33,16 @@ Observações:
   usuário buscou.
 - O protocolo atende as duas gerações do MCP: com `initialize` (até 2025-11-25, a que o Claude
   Desktop usa) e sem estado (2026-07-28, com `server/discover`).
+
+## Idioma de cada frase no corretor (fase 8A)
+
+- Lingua em vez do detector do próprio LanguageTool: o do LanguageTool decide um idioma para o texto
+  inteiro e erra em frases curtas; o Lingua é o mais preciso em textos curtos, roda offline e é Rust.
+  Só os modelos de português, inglês, espanhol, francês, alemão e italiano entram (~15 MB no
+  executável); são carregados na primeira detecção.
+- Limites em `crates/lang-detect/src/lib.rs` (`Options::default`): 3 palavras e 12 letras para uma
+  frase ter o idioma por si só, 70% de confiança, 90% para uma frase curta escapar do idioma das
+  vizinhas. Errar para o lado de não apontar: uma frase sem idioma claro não é verificada.
+- Palavras estrangeiras são conferidas só para erros de ortografia de uma palavra, e só nos
+  dicionários dos idiomas ligados. Uma palavra que é a forma sem acento de outra do próprio idioma
+  ("nao") continua erro, mesmo que exista em outro.

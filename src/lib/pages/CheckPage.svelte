@@ -5,6 +5,7 @@
   import { CheckSession, grammarInfo } from "../checker.svelte";
   import CorrectionHistory from "../components/CorrectionHistory.svelte";
   import GrammarView from "../components/GrammarView.svelte";
+  import LanguageSpans from "../components/LanguageSpans.svelte";
   import { formatMillis } from "../format";
   import {
     CATEGORIES,
@@ -219,7 +220,9 @@
       {:else if status.state === "stopped"}
         O corretor abre na primeira verificação.
       {:else if session.result && !session.stale}
-        {languageLabel(session.result.language)}{session.result.detected ? " (detectado)" : ""} ·
+        {session.result.detected && session.spans.some((s) => s.language && s.language !== session.result?.language)
+          ? "Vários idiomas (detectados)"
+          : `${languageLabel(session.result.language)}${session.result.detected ? " (detectado)" : ""}`} ·
         {formatMillis(session.result.elapsed_ms)}
       {:else if session.stale && session.loading}
         Verificando…
@@ -259,10 +262,15 @@
       {/each}
     </div>
 
+    {#if !session.stale && session.checkedText !== null}
+      <LanguageSpans text={session.checkedText} spans={session.spans} />
+    {/if}
     {#if session.result?.incomplete}
       <p class="note">O texto é grande: o corretor só verificou o começo.</p>
     {/if}
-    {#if !session.stale && session.issues.length === 0}
+    {#if !session.stale && session.spans.length > 0 && session.spans.every((s) => s.language === null)}
+      <p class="note">Nenhuma frase foi verificada: o texto é curto demais para saber o idioma.</p>
+    {:else if !session.stale && session.issues.length === 0}
       <p class="ok">Nenhum erro encontrado.</p>
     {:else if !session.stale && shownCount === 0}
       <p class="note">Os erros encontrados estão escondidos pelos filtros.</p>
