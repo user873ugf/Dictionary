@@ -12,6 +12,7 @@ bzip2 = "0.6"
 dict-core.workspace = true
 grammar-core.workspace = true
 flate2 = "1"
+quick-xml = "0.37"
 rusqlite.workspace = true
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde.workspace = true

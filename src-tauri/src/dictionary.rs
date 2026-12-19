@@ -13,7 +13,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-use dict_core::{Bilingual, BilingualResult, Completion, Language, Library, LookupResult, TextHit};
+use dict_core::{
+    Bilingual, BilingualResult, Completion, Conjugation, Language, Library, LookupResult, TextHit,
+};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -276,6 +278,21 @@ pub async fn translate_word(app: AppHandle, text: String) -> Result<TranslateWor
             status: loaded.status.clone(),
             elapsed_us: start.elapsed().as_micros() as u64,
         })
+    })
+    .await
+}
+
+/// A conjugação do verbo `lemma` no pacote do idioma. `None` se o pacote
+/// não existir ou não tiver formas para o verbo.
+#[tauri::command]
+pub async fn conjugate(
+    app: AppHandle,
+    language: Language,
+    lemma: String,
+) -> Result<Option<Conjugation>, String> {
+    with_library(app, move |lib, _| match lib.get(language) {
+        Some(d) => d.conjugation(&lemma).map_err(|e| e.to_string()),
+        None => Ok(None),
     })
     .await
 }

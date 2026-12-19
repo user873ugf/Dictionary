@@ -68,6 +68,35 @@ pub struct Entry {
     pub synonyms: Vec<String>,
     pub antonyms: Vec<String>,
     pub translations: Vec<Translation>,
+    /// Sinônimos por sentido, do WordNet (tabela opcional `thesaurus`).
+    pub thesaurus: Vec<SynonymGroup>,
+}
+
+/// Um grupo de sinônimos de um sentido da palavra (um *synset* do WordNet).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SynonymGroup {
+    /// Definição curta do sentido.
+    pub gloss: Option<String>,
+    pub words: Vec<String>,
+}
+
+/// Uma forma da conjugação: "fizeram" com
+/// `["plural", "third-person", "indicative", "past"]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VerbForm {
+    pub form: String,
+    pub tags: Vec<String>,
+}
+
+/// As formas de um verbo. A interface monta as tabelas a partir das tags.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Conjugation {
+    pub language: Language,
+    pub lemma: String,
+    pub forms: Vec<VerbForm>,
+    /// `false` quando o pacote não tem a tabela `verb_forms` e as formas
+    /// vieram da tabela `forms`, que guarda cada forma uma vez só.
+    pub complete: bool,
 }
 
 /// Uma flexão encontrada: "went" é "past" de "go" (verbo).

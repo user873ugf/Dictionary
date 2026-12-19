@@ -1,0 +1,15 @@
+[package]
+name = "doc-text"
+description = "Extrai o texto de arquivos .txt, .docx e .pdf para a aba Traduzir."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+encoding_rs = "0.8.44"
+serde.workspace = true
+pdf-extract = "0.12.1"
+quick-xml = "0.37"
+thiserror = "2"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

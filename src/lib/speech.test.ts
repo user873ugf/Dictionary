@@ -22,6 +22,7 @@ const entry = (word: string, pronunciations: Pronunciation[]): Entry => ({
   synonyms: [],
   antonyms: [],
   translations: [],
+  thesaurus: [],
 });
 
 const result = (language: "en" | "pt", entries: Entry[]): LookupResult => ({

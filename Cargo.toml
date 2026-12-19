@@ -5,6 +5,7 @@ members = [
     "crates/dict-core",
     "crates/translate-core",
     "crates/selection",
+    "crates/doc-text",
     "crates/history-core",
     "crates/grammar-core",
     "builder",
@@ -19,6 +20,7 @@ rust-version = "1.92"
 dict-core = { path = "crates/dict-core" }
 translate-core = { path = "crates/translate-core" }
 selection = { path = "crates/selection" }
+doc-text = { path = "crates/doc-text" }
 history-core = { path = "crates/history-core" }
 grammar-core = { path = "crates/grammar-core" }
 serde = { version = "1", features = ["derive"] }
@@ -29,8 +31,9 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
 strip = true
+# Sem `panic = "abort"`: o leitor de PDF da aba Traduzir pode entrar em
+# pânico com arquivos estranhos, e o app captura isso em vez de fechar.
 
 # O CTranslate2 e o SentencePiece (C++) são compilados pelo CMake no mesmo
 # nível de otimização do pacote; em debug a tradução ficaria várias vezes

@@ -81,6 +81,63 @@ fn fizeram_leads_to_fazer() {
 }
 
 #[test]
+fn conjugation_comes_from_verb_forms() {
+    let en = sample("conjugation-en", Language::En);
+    assert!(en.has_conjugation());
+    let go = en.conjugation("go").unwrap().expect("go tem conjugação");
+    assert!(go.complete);
+    let forms: Vec<&str> = go.forms.iter().map(|f| f.form.as_str()).collect();
+    assert_eq!(forms, ["goes", "going", "went", "gone"]);
+    assert_eq!(go.forms[2].tags, ["past"]);
+    // Substantivos e palavras que não existem não têm conjugação.
+    assert!(en.conjugation("mouse").unwrap().is_none());
+    assert!(en.conjugation("xyzzy").unwrap().is_none());
+
+    let pt = sample("conjugation-pt", Language::Pt);
+    let fazer = pt.conjugation("fazer").unwrap().unwrap();
+    assert_eq!(fazer.forms[0].form, "fazendo");
+    assert_eq!(fazer.forms[0].tags, ["gerund"]);
+}
+
+#[test]
+fn old_packs_fall_back_to_the_forms_table() {
+    let path = sample_pack("conjugation-old", Language::En);
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch("DROP TABLE verb_forms; DROP TABLE thesaurus;")
+            .unwrap();
+    }
+    let en = Dictionary::open(&path).unwrap();
+    assert!(!en.has_conjugation() && !en.has_thesaurus());
+    let go = en.conjugation("go").unwrap().unwrap();
+    assert!(!go.complete);
+    assert!(go.forms.iter().any(|f| f.form == "went"));
+    // A busca continua funcionando sem as tabelas novas.
+    assert!(main_entry(&en.lookup("went").unwrap()).thesaurus.is_empty());
+}
+
+#[test]
+fn entries_carry_wordnet_synonyms() {
+    let path = sample_pack("thesaurus", Language::En);
+    {
+        let mut conn = rusqlite::Connection::open(&path).unwrap();
+        let xml = r#"<LexicalResource><Lexicon id="oewn">
+<LexicalEntry id="e-go"><Lemma writtenForm="go" partOfSpeech="v"/><Sense id="1" synset="s1"/></LexicalEntry>
+<LexicalEntry id="e-travel"><Lemma writtenForm="travel" partOfSpeech="v"/><Sense id="2" synset="s1"/></LexicalEntry>
+<Synset id="s1" members="e-go e-travel" partOfSpeech="v"><Definition>change location</Definition></Synset>
+</Lexicon></LexicalResource>"#;
+        let t = builder::wordnet::parse(xml.as_bytes()).unwrap();
+        builder::wordnet::write(&mut conn, &t).unwrap();
+    }
+    let en = Dictionary::open(&path).unwrap();
+    let r = en.lookup("went").unwrap();
+    let go = main_entry(&r);
+    assert_eq!(go.thesaurus.len(), 1);
+    assert_eq!(go.thesaurus[0].words, ["travel"]);
+    assert_eq!(go.thesaurus[0].gloss.as_deref(), Some("change location"));
+}
+
+#[test]
 fn exact_lemma_and_irregular_plural() {
     let en = sample("exact", Language::En);
     let r = en.lookup("Go").unwrap();

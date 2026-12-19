@@ -3,7 +3,7 @@
 
 use crate::kaikki::{Entry, Related, Sense, Translation, sense_position};
 use anyhow::{Context, Result};
-use dict_core::schema::{INDEXES_SQL, SCHEMA_SQL, SCHEMA_VERSION};
+use dict_core::schema::{EXTRAS_SQL, INDEXES_SQL, SCHEMA_SQL, SCHEMA_VERSION};
 use dict_core::{Language, lookup_key};
 use flate2::read::MultiGzDecoder;
 use rusqlite::{Connection, Statement, params};
@@ -53,6 +53,8 @@ pub struct Stats {
     pub relations: u64,
     pub pronunciations: u64,
     pub forms: u64,
+    /// Linhas da tabela `verb_forms` (conjugação completa).
+    pub verb_forms: u64,
 }
 
 /// Abre um JSONL, comprimido com gzip ou não (decide pelos primeiros bytes).
@@ -107,6 +109,7 @@ pub fn fill(
          PRAGMA cache_size = -200000;",
     )?;
     conn.execute_batch(SCHEMA_SQL)?;
+    conn.execute_batch(EXTRAS_SQL)?;
     conn.execute_batch(
         "CREATE TEMP TABLE forms_raw (form_key TEXT NOT NULL, form TEXT NOT NULL, lemma TEXT NOT NULL, pos TEXT NOT NULL, tags TEXT);",
     )?;
@@ -203,6 +206,73 @@ pub fn fill(
     Ok(stats)
 }
 
+const VERB_FORM_SQL: &str =
+    "INSERT INTO verb_forms (lemma, position, form, tags) VALUES (?1, ?2, ?3, ?4)";
+
+/// Grava a conjugação de um verbo na tabela `verb_forms`, na ordem do
+/// Wiktionary. Diferente de `forms`, guarda as formas repetidas e as iguais
+/// ao infinitivo, para a interface montar a tabela inteira. Devolve quantas
+/// formas gravou.
+fn add_verb_forms(st: &mut Statement, e: &Entry) -> Result<u64> {
+    if e.pos != "verb" {
+        return Ok(0);
+    }
+    let word = e.word.trim();
+    let mut seen = HashSet::new();
+    let mut n = 0;
+    for f in &e.forms {
+        let form = f.form.trim();
+        if form.is_empty()
+            || form.starts_with('-')
+            || f.tags
+                .iter()
+                .any(|t| SKIPPED_FORM_TAGS.contains(&t.as_str()))
+        {
+            continue;
+        }
+        let tags = tags_json(&f.tags, &f.raw_tags);
+        if !seen.insert((form, tags.clone())) {
+            continue;
+        }
+        st.execute(params![word, n as i64, form, tags])?;
+        n += 1;
+    }
+    Ok(n)
+}
+
+/// Acrescenta a tabela `verb_forms` a um pacote já gerado, relendo o dump
+/// (só as linhas de verbos). Apaga a conjugação que já houver.
+pub fn upgrade_verb_forms(
+    conn: &mut Connection,
+    reader: impl BufRead,
+    lang: Language,
+) -> Result<u64> {
+    conn.execute_batch(EXTRAS_SQL)?;
+    let tx = conn.transaction()?;
+    tx.execute("DELETE FROM verb_forms", [])?;
+    let mut n = 0;
+    {
+        let mut st = tx.prepare(VERB_FORM_SQL)?;
+        for line in reader.lines() {
+            let line = line.context("erro lendo o dump")?;
+            let line = line.trim();
+            // Filtros baratos antes do parse.
+            if !line.contains("\"verb\"") || !mentions_lang(line, lang.code()) {
+                continue;
+            }
+            let Ok(e) = serde_json::from_str::<Entry>(line) else {
+                continue;
+            };
+            if e.lang_code != lang.code() || e.senses.iter().all(|s| s.is_form_of()) {
+                continue;
+            }
+            n += add_verb_forms(&mut st, &e)?;
+        }
+    }
+    tx.commit()?;
+    Ok(n)
+}
+
 /// A linha tem `"lang_code": "<código>"` (com ou sem espaço)?
 fn mentions_lang(line: &str, code: &str) -> bool {
     line.match_indices("\"lang_code\":").any(|(i, m)| {
@@ -238,6 +308,7 @@ struct Writer<'c> {
     relation: Statement<'c>,
     pron: Statement<'c>,
     form_raw: Statement<'c>,
+    verb_form: Statement<'c>,
     fts: Statement<'c>,
     stats: Stats,
 }
@@ -272,6 +343,7 @@ impl<'c> Writer<'c> {
             form_raw: conn.prepare(
                 "INSERT INTO temp.forms_raw (form_key, form, lemma, pos, tags) VALUES (?1, ?2, ?3, ?4, ?5)",
             )?,
+            verb_form: conn.prepare(VERB_FORM_SQL)?,
             fts: conn.prepare("INSERT INTO senses_fts (rowid, gloss, examples) VALUES (?1, ?2, ?3)")?,
             stats: Stats::default(),
         })
@@ -352,6 +424,10 @@ impl<'c> Writer<'c> {
         self.add_relations(entry_id, None, &e.synonyms, &e.antonyms, &sense_ids)?;
         self.add_translations(entry_id, None, &e.translations, &sense_ids)?;
         self.add_pronunciations(entry_id, e)?;
+
+        if !is_form_of {
+            self.stats.verb_forms += add_verb_forms(&mut self.verb_form, e)?;
+        }
 
         for f in &e.forms {
             let form = f.form.trim();

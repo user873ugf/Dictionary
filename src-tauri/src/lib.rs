@@ -7,6 +7,7 @@
 mod audio;
 mod capture;
 mod dictionary;
+mod documents;
 mod grammar;
 mod library;
 mod popup;
@@ -35,6 +36,7 @@ pub const AUTOSTART_ARG: &str = "--autostart";
 #[serde(rename_all = "snake_case")]
 pub enum Page {
     Home,
+    Translate,
     /// Aba Corrigir (corretor de texto).
     Check,
     History,
@@ -293,6 +295,10 @@ pub fn run() {
             dictionary::search_definitions,
             dictionary::dictionary_status,
             dictionary::translate_word,
+            dictionary::conjugate,
+            documents::read_document,
+            documents::save_translation,
+            translator::detect_language,
             translator::translate_text,
             translator::translator_status,
             library::get_history,

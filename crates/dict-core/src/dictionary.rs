@@ -24,6 +24,33 @@ pub struct Dictionary {
     path: PathBuf,
     conn: Mutex<Connection>,
     index: WordIndex,
+    extras: Extras,
+}
+
+/// Tabelas opcionais presentes no pacote (veja [`crate::schema::EXTRAS_SQL`]).
+#[derive(Debug, Clone, Copy, Default)]
+struct Extras {
+    verb_forms: bool,
+    thesaurus: bool,
+}
+
+impl Extras {
+    fn detect(conn: &Connection) -> Result<Extras> {
+        let has = |name: &str| -> Result<bool> {
+            Ok(conn
+                .query_row(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                    [name],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some())
+        };
+        Ok(Extras {
+            verb_forms: has("verb_forms")?,
+            thesaurus: has("thesaurus")?,
+        })
+    }
 }
 
 impl Dictionary {
@@ -55,11 +82,13 @@ impl Dictionary {
             .and_then(Language::from_code)
             .ok_or_else(|| Error::Incompatible(format!("{} não diz o idioma", path.display())))?;
         let index = WordIndex::load_or_build(path, &conn)?;
+        let extras = Extras::detect(&conn)?;
         let dict = Dictionary {
             language,
             path: path.to_path_buf(),
             conn: Mutex::new(conn),
             index,
+            extras,
         };
         dict.warm_up();
         Ok(dict)
@@ -97,14 +126,14 @@ impl Dictionary {
         let key = lookup_key(&query);
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
 
-        let (mut entries, mut inflections) = find(&conn, &key)?;
+        let (mut entries, mut inflections) = find(&conn, &key, self.extras)?;
         let mut corrected = None;
         let mut suggestions = Vec::new();
         if entries.is_empty() && !key.is_empty() {
             suggestions = self.index.similar(&key, MAX_SUGGESTIONS);
             if let Some(first) = suggestions.first().filter(|s| s.same_without_accents) {
                 let word = first.word.clone();
-                (entries, inflections) = find(&conn, &word)?;
+                (entries, inflections) = find(&conn, &word, self.extras)?;
                 if !entries.is_empty() {
                     corrected = Some(word);
                     suggestions.clear();
@@ -120,6 +149,48 @@ impl Dictionary {
             suggestions,
             elapsed_us: start.elapsed().as_micros() as u64,
         })
+    }
+
+    /// O pacote tem a conjugação completa (tabela `verb_forms`)?
+    pub fn has_conjugation(&self) -> bool {
+        self.extras.verb_forms
+    }
+
+    /// O pacote tem os sinônimos do WordNet (tabela `thesaurus`)?
+    pub fn has_thesaurus(&self) -> bool {
+        self.extras.thesaurus
+    }
+
+    /// As formas do verbo `lemma` ("fazer", "go"), na ordem da tabela do
+    /// Wiktionary. Sem a tabela `verb_forms` (pacote antigo), usa a tabela
+    /// `forms` e marca o resultado como incompleto. `None` se o verbo não
+    /// tiver formas.
+    pub fn conjugation(&self, lemma: &str) -> Result<Option<Conjugation>> {
+        let lemma = normalize(lemma);
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let sql = if self.extras.verb_forms {
+            "SELECT form, tags FROM verb_forms WHERE lemma = ?1 ORDER BY position"
+        } else {
+            "SELECT form, tags FROM forms WHERE lemma = ?1 AND pos = 'verb'"
+        };
+        let mut st = conn.prepare_cached(sql)?;
+        let forms: Vec<VerbForm> = st
+            .query_map([&lemma], |r| {
+                Ok(VerbForm {
+                    form: r.get(0)?,
+                    tags: tags(r.get(1)?),
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        if forms.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Conjugation {
+            language: self.language,
+            lemma,
+            forms,
+            complete: self.extras.verb_forms,
+        }))
     }
 
     /// Palavras que começam com `prefix`, as mais relevantes primeiro.
@@ -216,7 +287,7 @@ fn tags(json: Option<String>) -> Vec<String> {
 }
 
 /// Verbetes da chave e lemas das flexões, já na ordem de exibição.
-fn find(conn: &Connection, key: &str) -> Result<(Vec<Entry>, Vec<Inflection>)> {
+fn find(conn: &Connection, key: &str, extras: Extras) -> Result<(Vec<Entry>, Vec<Inflection>)> {
     if key.is_empty() {
         return Ok((Vec::new(), Vec::new()));
     }
@@ -264,7 +335,7 @@ fn find(conn: &Connection, key: &str) -> Result<(Vec<Entry>, Vec<Inflection>)> {
 
     let mut all: Vec<Entry> = exact.into_iter().chain(via_forms).collect();
     for e in &mut all {
-        fill_entry(conn, e)?;
+        fill_entry(conn, e, extras)?;
     }
     // Ordem: remissões (curtas), verbetes exatos importantes, lemas das
     // flexões, demais verbetes exatos. `sort_by_key` é estável.
@@ -294,11 +365,12 @@ fn entry_row(r: &rusqlite::Row, matched: Match) -> rusqlite::Result<Entry> {
         synonyms: Vec::new(),
         antonyms: Vec::new(),
         translations: Vec::new(),
+        thesaurus: Vec::new(),
     })
 }
 
 /// Carrega acepções, exemplos, relações, traduções e pronúncias.
-fn fill_entry(conn: &Connection, e: &mut Entry) -> Result<()> {
+fn fill_entry(conn: &Connection, e: &mut Entry, extras: Extras) -> Result<()> {
     let mut st = conn.prepare_cached(
         "SELECT id, gloss, tags, form_of FROM senses WHERE entry_id = ?1 ORDER BY position",
     )?;
@@ -389,6 +461,23 @@ fn fill_entry(conn: &Connection, e: &mut Entry) -> Result<()> {
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
+
+    if extras.thesaurus {
+        let mut st = conn.prepare_cached(
+            "SELECT gloss, words FROM thesaurus WHERE word_key = ?1 AND pos = ?2 ORDER BY position",
+        )?;
+        e.thesaurus = st
+            .query_map(params![lookup_key(&e.word), e.pos], |r| {
+                Ok(SynonymGroup {
+                    gloss: r.get(0)?,
+                    words: tags(r.get(1)?),
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .into_iter()
+            .filter(|g| !g.words.is_empty())
+            .collect();
+    }
     Ok(())
 }
 
