@@ -375,3 +375,71 @@ fn errors_are_grouped_with_their_latest_sentence() {
         .unwrap();
     assert_eq!(recent.len(), 2);
 }
+
+#[test]
+fn export_items_group_filter_by_period_and_count() {
+    let s = Store::in_memory().unwrap();
+    s.record(&word(Kind::Lookup, "go"), DAY).unwrap();
+    s.record(&word(Kind::Lookup, "Go"), 2 * DAY).unwrap();
+    s.record(&word(Kind::Lookup, "fazer"), 3 * DAY).unwrap();
+    s.record(&word(Kind::Lookup, "old"), 10).unwrap();
+    let mut t = word(Kind::Translation, "anything");
+    t.result = Some("qualquer coisa".into());
+    s.record(&t, 4 * DAY).unwrap();
+    s.record(&word(Kind::Translation, "anything"), 5 * DAY)
+        .unwrap();
+    s.record(
+        &correction("concerteza", "spelling", "MORFOLOGIK", None),
+        DAY,
+    )
+    .unwrap();
+    s.record(
+        &correction("concerteza", "spelling", "MORFOLOGIK", Some("com certeza")),
+        2 * DAY,
+    )
+    .unwrap();
+    s.record(&correction("concerteza", "grammar", "OUTRA", None), 2 * DAY)
+        .unwrap();
+
+    let filter = |kind, since, until, min_count| ExportFilter {
+        kind,
+        since,
+        until,
+        min_count,
+        limit: 50,
+    };
+    let lookups = s
+        .export_items(&filter(Kind::Lookup, Some(DAY), None, 1))
+        .unwrap();
+    let got: Vec<_> = lookups.iter().map(|i| (i.text.as_str(), i.count)).collect();
+    assert_eq!(got, [("Go", 2), ("fazer", 1)]);
+
+    let frequent = s
+        .export_items(&filter(Kind::Lookup, None, None, 2))
+        .unwrap();
+    assert_eq!(frequent.len(), 1);
+    let before = s
+        .export_items(&filter(Kind::Lookup, None, Some(2 * DAY), 1))
+        .unwrap();
+    assert_eq!(before.len(), 2); // "old" e "go" (só a primeira busca)
+
+    // A tradução mais recente não tem resultado; vale a última guardada.
+    let tr = s
+        .export_items(&filter(Kind::Translation, None, None, 1))
+        .unwrap();
+    assert_eq!(tr[0].result.as_deref(), Some("qualquer coisa"));
+    assert_eq!(tr[0].count, 2);
+    assert_eq!(
+        s.latest_translation("ANYTHING").unwrap().as_deref(),
+        Some("qualquer coisa")
+    );
+    assert_eq!(s.latest_translation("nada").unwrap(), None);
+
+    let errors = s
+        .export_items(&filter(Kind::Correction, None, None, 1))
+        .unwrap();
+    assert_eq!(errors.len(), 2);
+    assert_eq!(errors[0].rule.as_deref(), Some("MORFOLOGIK"));
+    assert_eq!(errors[0].result.as_deref(), Some("com certeza"));
+    assert_eq!(errors[1].result, None);
+}

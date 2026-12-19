@@ -51,6 +51,18 @@ Tauri 2 e Svelte 5 + TypeScript.
   buscadas, a classe gramatical delas, as traduções mais frequentes e os erros mais comuns por tipo,
   com a evolução por dia ou semana. Limpar o histórico também zera as estatísticas. Pode ser
   desligado em **Configurações**. Os favoritos ficam em `favorites.json`.
+- **Flashcards**: em **Estatísticas**, o botão **Exportar** monta cartões com as palavras buscadas,
+  as traduções, os favoritos e os erros do corretor do período escolhido (dá para exigir um número
+  mínimo de ocorrências). O verso vem do dicionário: tradução por classe gramatical para palavras em
+  inglês, definições para português, a tradução guardada para frases e, nos erros, a correção e a
+  regra. A prévia deixa desmarcar cartões; depois, **Salvar CSV** grava na pasta Downloads um arquivo
+  com as colunas Frente, Verso, Exemplo, Classe e Etiquetas. Com **Formato do Anki** ligado, o arquivo
+  começa com os cabeçalhos do Anki 2.1.54+ (`#separator`, `#html`, `#deck`, `#columns`,
+  `#tags column`): no Anki, **Arquivo › Importar**, escolha o tipo de nota (Básico usa Frente e
+  Verso; as outras colunas podem ser ligadas a campos ou ignoradas). Desligado, sai um CSV comum para
+  outros apps. **Guardar baralho** salva os cartões dentro do app (`decks.sqlite`, que limpar o
+  histórico não apaga); na aba **Baralhos** do Histórico dá para editar, tirar cartões, renomear e
+  salvar cada baralho como CSV.
 - Fechar a janela só a esconde; o app continua na bandeja. Para sair, use o
   menu do ícone da bandeja.
 - No Windows a seleção é lida por UI Automation; se o programa não expuser a
@@ -72,6 +84,7 @@ crates/
   selection/            # captura do texto selecionado por sistema
   doc-text/             # texto de arquivos .txt, .docx e .pdf para a aba Traduzir
   history-core/         # histórico unificado (SQLite) e estatísticas
+  flashcards-core/      # flashcards do histórico, CSV para o Anki e baralhos (SQLite)
 builder/                # CLI que gera os pacotes .sqlite (fase 2)
 data/                   # dumps e pacotes gerados (fora do Git)
 docs/                   # decisões e arquitetura

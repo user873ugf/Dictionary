@@ -9,6 +9,7 @@ members = [
     "crates/history-core",
     "crates/grammar-core",
     "crates/mcp-core",
+    "crates/flashcards-core",
     "builder",
 ]
 
@@ -25,6 +26,7 @@ doc-text = { path = "crates/doc-text" }
 history-core = { path = "crates/history-core" }
 grammar-core = { path = "crates/grammar-core" }
 mcp-core = { path = "crates/mcp-core" }
+flashcards-core = { path = "crates/flashcards-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.44", features = ["bundled"] }

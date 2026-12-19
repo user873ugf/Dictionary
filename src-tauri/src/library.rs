@@ -77,7 +77,7 @@ pub fn apply_favorite(list: &mut Vec<Favorite>, fav: Favorite, on: bool) -> bool
     }
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -140,6 +140,10 @@ impl LibraryState {
         let guard = self.store.lock().unwrap();
         let store = guard.as_ref().map_err(Clone::clone)?;
         f(store).map_err(|e| e.to_string())
+    }
+
+    pub(crate) fn favorites(&self) -> Vec<Favorite> {
+        self.favorites.lock().unwrap().clone()
     }
 
     fn save_favorites(&self, list: &[Favorite]) -> Result<(), String> {
