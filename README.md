@@ -4,7 +4,7 @@ Dicionário (PT→PT, EN→EN, EN→PT) e tradutor 100% offline, que fica na ban
 do sistema e é chamado por atalho sobre o texto selecionado. Feito com Rust,
 Tauri 2 e Svelte 5 + TypeScript.
 
-> Estado atual: **fase 5 (tradutor offline)**. O app fica na
+> Estado atual: **fase 6 (interface completa)**. O app fica na
 > bandeja, pode iniciar com o sistema e tem dois atalhos globais
 > configuráveis. Ao apertar um deles, lê o texto selecionado em qualquer
 > programa e, se for uma palavra ou expressão curta, mostra o verbete num
@@ -15,7 +15,9 @@ Tauri 2 e Svelte 5 + TypeScript.
 > Wiktionary e `en-pt.sqlite` a partir deles e dos corpora do Tatoeba e do
 > OPUS. Frases selecionadas são traduzidas offline (inglês↔português) pelos
 > modelos OPUS-MT em int8 rodando na CPU com o CTranslate2, em cerca de
-> 0,2 a 0,5 s.
+> 0,2 a 0,5 s. A janela principal tem busca, histórico, favoritos,
+> configurações e uma página "Sobre"; o popup tem as abas Tradução e
+> Dicionário e toca a pronúncia.
 
 ## Uso
 
@@ -23,6 +25,17 @@ Tauri 2 e Svelte 5 + TypeScript.
   bilíngue; frases vão para o tradutor, que detecta se o texto está em inglês ou em português
   (o botão ⇄ traduz no sentido contrário). `Ctrl+Alt+D`: abrir no dicionário.
   Os dois podem ser trocados em **Configurações**, que avisa sobre conflitos.
+- O popup tem duas abas: **Tradução** (verbete bilíngue ou tradutor) e **Dicionário** (definições;
+  numa frase, as palavras dela para consultar uma a uma). O atalho de tradução abre na primeira e o
+  do dicionário na segunda. Dá para digitar outra consulta na caixa do topo.
+  Teclas no popup: `Ctrl+1`/`Ctrl+2` trocam de aba, `Ctrl+P` toca a pronúncia, `Ctrl+D` guarda
+  nos favoritos, `Ctrl+L` vai para a caixa, `Alt+←` volta, `Ctrl+O` abre na janela principal e
+  `Esc` fecha.
+- A pronúncia gravada vem do Wikimedia Commons: na primeira vez o áudio é baixado (precisa de
+  internet) e fica no cache do app (`%LOCALAPPDATA%\io.github.user873ugf.dicionario\audio` no
+  Windows); depois toca offline. Sem gravação, o app usa a voz do sistema.
+- Histórico e favoritos ficam em `history.json` e `favorites.json` na pasta de dados do app. O
+  histórico guarda as últimas 500 consultas e pode ser desligado em **Configurações**.
 - Fechar a janela só a esconde; o app continua na bandeja. Para sair, use o
   menu do ícone da bandeja.
 - No Windows a seleção é lida por UI Automation; se o programa não expuser a

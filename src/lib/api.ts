@@ -3,7 +3,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 
 export type QueryKind = "empty" | "lookup" | "sentence";
 export type Action = "translate" | "dictionary";
-export type Page = "home" | "settings";
+export type Page = "home" | "history" | "favorites" | "settings" | "about";
 
 export interface Shortcuts {
   translate: string;
@@ -16,6 +16,7 @@ export interface Settings {
   packs: { source: string; target: string }[];
   data_sources: "open_only" | "allow_licensed";
   autostart: boolean;
+  save_history: boolean;
 }
 
 export interface AppInfo {
@@ -93,6 +94,11 @@ export function hidePopup(): Promise<void> {
 
 export function openMain(page: Page): Promise<void> {
   return invoke("open_main", { page });
+}
+
+/** Abre a janela principal já buscando o texto. */
+export function openSearch(text: string): Promise<void> {
+  return invoke("open_search", { text });
 }
 
 export function isReport(value: unknown): value is Report {
@@ -299,4 +305,54 @@ export function translateText(
 
 export function translatorStatus(): Promise<TranslatorStatus> {
   return invoke<TranslatorStatus>("translator_status");
+}
+
+// ---- Histórico, favoritos e pronúncia (fase 6). Espelha `src-tauri/src/library.rs`. ----
+
+export type ItemKind = "word" | "sentence";
+export type Origin = "popup" | "main";
+
+export interface HistoryItem {
+  text: string;
+  kind: ItemKind;
+  origin: Origin;
+  /** Milissegundos desde 1970. */
+  at: number;
+}
+
+export interface Favorite {
+  text: string;
+  kind: ItemKind;
+  added: number;
+}
+
+export function getHistory(): Promise<HistoryItem[]> {
+  return invoke<HistoryItem[]>("get_history");
+}
+
+/** Guarda a consulta (o Rust ignora se o histórico estiver desligado). */
+export function recordHistory(text: string, origin: Origin): Promise<void> {
+  return invoke("record_history", { text, origin });
+}
+
+export function removeHistory(text: string): Promise<void> {
+  return invoke("remove_history", { text });
+}
+
+export function clearHistory(): Promise<void> {
+  return invoke("clear_history");
+}
+
+export function getFavorites(): Promise<Favorite[]> {
+  return invoke<Favorite[]>("get_favorites");
+}
+
+/** Resolve com `true` se o texto ficou nos favoritos. */
+export function setFavorite(text: string, on: boolean): Promise<boolean> {
+  return invoke<boolean>("set_favorite", { text, on });
+}
+
+/** Bytes do áudio de pronúncia (do cache ou baixado do Wikimedia Commons). */
+export function pronunciationAudio(url: string): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>("pronunciation_audio", { url });
 }

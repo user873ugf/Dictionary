@@ -133,6 +133,18 @@
     {/if}
   </section>
 
+  <section class="card">
+    <h2>Histórico</h2>
+    <label class="toggle">
+      <input type="checkbox" bind:checked={draft.save_history} onchange={() => (saved = null)} />
+      Guardar as consultas no histórico
+    </label>
+    <p class="help after">
+      O histórico fica só neste computador. Desligar não apaga o que já foi guardado; para isso, use
+      “Limpar histórico” na página Histórico.
+    </p>
+  </section>
+
   <div class="actions">
     <button type="button" class="secondary" onclick={restoreDefaults}>Restaurar atalhos padrão</button>
     <button
@@ -164,6 +176,9 @@
     margin: 0 0 1rem;
     opacity: 0.7;
     font-size: 0.92rem;
+  }
+  .help.after {
+    margin: 0.5rem 0 0;
   }
   .field {
     margin-bottom: 0.9rem;

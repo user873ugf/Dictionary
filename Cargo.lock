@@ -875,6 +875,7 @@ name = "dicionario"
 version = "0.0.1"
 dependencies = [
  "dict-core",
+ "rustls",
  "selection",
  "serde",
  "serde_json",
@@ -884,6 +885,7 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-single-instance",
  "translate-core",
+ "ureq",
 ]
 
 [[package]]

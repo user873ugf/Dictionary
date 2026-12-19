@@ -4,8 +4,10 @@
 //! bandeja; o popup (`popup`) abre perto do cursor quando um atalho dispara.
 //! Fechar qualquer janela só a esconde; o app sai pelo menu da bandeja.
 
+mod audio;
 mod capture;
 mod dictionary;
+mod library;
 mod popup;
 mod settings;
 mod shortcuts;
@@ -32,7 +34,10 @@ pub const AUTOSTART_ARG: &str = "--autostart";
 #[serde(rename_all = "snake_case")]
 pub enum Page {
     Home,
+    History,
+    Favorites,
     Settings,
+    About,
 }
 
 /// Configurações em memória e onde ficam salvas.
@@ -179,6 +184,14 @@ fn open_main(app: AppHandle, page: Page) {
     show_main(&app, page);
 }
 
+/// Abre a janela principal na busca, já consultando o texto.
+#[tauri::command]
+fn open_search(app: AppHandle, text: String) {
+    popup::hide(&app);
+    show_main(&app, Page::Home);
+    let _ = app.emit_to("main", "search", text);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -211,6 +224,7 @@ pub fn run() {
             let handle = app.handle();
             let path = app.path().app_config_dir()?.join(settings::FILE_NAME);
             let loaded = Settings::load(&path);
+            app.manage(library::LibraryState::open(app.path().app_data_dir()?));
             app.manage(SettingsState {
                 path,
                 current: Mutex::new(loaded.clone()),
@@ -258,6 +272,7 @@ pub fn run() {
             get_last_capture,
             hide_popup,
             open_main,
+            open_search,
             dictionary::lookup,
             dictionary::complete_word,
             dictionary::search_definitions,
@@ -265,6 +280,13 @@ pub fn run() {
             dictionary::translate_word,
             translator::translate_text,
             translator::translator_status,
+            library::get_history,
+            library::record_history,
+            library::remove_history,
+            library::clear_history,
+            library::get_favorites,
+            library::set_favorite,
+            audio::pronunciation_audio,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o app");
