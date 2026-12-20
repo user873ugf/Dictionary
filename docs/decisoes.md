@@ -75,6 +75,12 @@ Observações:
   caractere do erro, `EM_GETSEL` para o cursor e a altura do cursor (`GetGUIThreadInfo`) para a
   linha. Só na classe "Edit": no RichEdit a mesma mensagem usa um ponteiro, que não atravessa
   processos.
+- Nenhum corretor sublinha em todo app do Windows: o Grammarly mostra sempre um selo com o número de
+  sugestões ao lado do campo, e o LanguageTool só funciona numa lista de apps aprovados. Seguimos o
+  Grammarly: o selo aparece em todo campo lido, e o sublinhado é um extra onde o app dá as posições.
+- Uma leitura perdida (app lento, foco sumindo por um instante) não apaga as marcas: elas só saem
+  depois de 4 leituras seguidas sem o campo ou sem as posições (cerca de 1 s). Sem isso, o
+  sublinhado aparecia e sumia.
 - A janela em primeiro plano decide se o foco está no próprio Dicionário (pelo processo): o WebView2
   roda em outro processo (`msedgewebview2.exe`), e o elemento em foco sozinho não dizia isso. Com o
   foco no Dicionário (no balão, por exemplo) o sublinhado sai, mas os erros ficam guardados e voltam

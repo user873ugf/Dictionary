@@ -111,6 +111,8 @@ pub struct MonitorState {
     recheck: AtomicBool,
     /// O usuário fechou o balão.
     balloon_closed: AtomicBool,
+    /// O usuário clicou no selo de erros.
+    badge_clicked: AtomicBool,
     status: Mutex<MonitorStatus>,
 }
 
@@ -120,6 +122,7 @@ impl Default for MonitorState {
             paused: AtomicBool::new(false),
             recheck: AtomicBool::new(false),
             balloon_closed: AtomicBool::new(false),
+            badge_clicked: AtomicBool::new(false),
             status: Mutex::new(MonitorStatus {
                 watch: Watch::Off,
                 enabled: false,
@@ -204,6 +207,33 @@ struct Shown {
     positions: bool,
     /// Leituras seguidas sem posição (a marca só sai depois de várias).
     misses: u8,
+    /// Selo mostrado: retângulo do campo e número de erros quando foi posto,
+    /// e onde o selo ficou.
+    badge: Option<(focus_text::Rect, usize, focus_text::Rect)>,
+}
+
+/// Põe (ou move) o selo com o número de erros no canto do campo. Aparece
+/// mesmo quando o app não dá a posição das palavras.
+fn refresh_badge(app: &AppHandle, shown: &mut Shown) {
+    let count = shown.issues.len();
+    if shown
+        .badge
+        .is_some_and(|(bounds, n, _)| bounds == shown.bounds && n == count)
+    {
+        return;
+    }
+    let Some(first) = shown.issues.first() else {
+        return;
+    };
+    let placed = overlay::show_badge(
+        app,
+        shown.bounds,
+        overlay::BadgeCount {
+            count,
+            category: first.category,
+        },
+    );
+    shown.badge = placed.map(|rect| (shown.bounds, count, rect));
 }
 
 /// Estado "lendo o campo", com o que está sublinhado agora.
@@ -346,7 +376,7 @@ fn refresh_marks(app: &AppHandle, reader: &Reader, shown: &mut Shown) {
     match target {
         Some(i) if moved && shown.balloon != Some(i) => {
             if let Some(word) = located.rects[i].first() {
-                overlay::show_balloon(app, &shown.issues[i], *word);
+                overlay::show_balloon(app, &shown.issues, i, *word);
                 shown.balloon = Some(i);
             }
         }
@@ -398,6 +428,14 @@ fn run(app: AppHandle) {
                 .caret
                 .flatten()
                 .and_then(|c| focus_text::span_at(&s.spans, c));
+        }
+        if state.badge_clicked.swap(false, Ordering::Relaxed)
+            && let Some(s) = shown.as_mut()
+            && let Some((_, _, rect)) = s.badge
+        {
+            // Clique no selo: o balão abre no primeiro erro, ao lado do selo.
+            overlay::show_balloon(&app, &s.issues, 0, rect);
+            s.balloon = Some(0);
         }
         if !settings.enabled {
             // Solta a conexão com a UI Automation enquanto estiver desligado.
@@ -494,6 +532,7 @@ fn run(app: AppHandle) {
                 if let Some(s) = shown.as_mut() {
                     s.bounds = field.bounds;
                     refresh_marks(&app, r, s);
+                    refresh_badge(&app, s);
                 }
                 set_watch(
                     &app,
@@ -551,8 +590,10 @@ fn run(app: AppHandle) {
                                     marks: None,
                                     positions: true,
                                     misses: 0,
+                                    badge: None,
                                 };
                                 refresh_marks(&app, r, &mut s);
+                                refresh_badge(&app, &mut s);
                                 shown = Some(s);
                             }
                             set_watch(&app, watching(name, control, shown.as_ref()), true);
@@ -579,6 +620,13 @@ fn run(app: AppHandle) {
 pub fn balloon_closed(app: &AppHandle) {
     app.state::<MonitorState>()
         .balloon_closed
+        .store(true, Ordering::Relaxed);
+}
+
+/// O usuário clicou no selo de erros.
+pub fn badge_clicked(app: &AppHandle) {
+    app.state::<MonitorState>()
+        .badge_clicked
         .store(true, Ordering::Relaxed);
 }
 

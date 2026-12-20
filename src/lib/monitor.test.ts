@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  badgeLabel,
   countLanguages,
   describeStatus,
   parseAppList,
@@ -46,5 +47,11 @@ describe("corretor global", () => {
     const counts = countLanguages(["pt-BR", null, "pt-BR", "en-US"]);
     expect(counts.get("pt-BR")).toBe(2);
     expect(counts.get(null)).toBe(1);
+  });
+
+  it("escreve o texto do selo", () => {
+    expect(badgeLabel(1)).toBe("1 erro");
+    expect(badgeLabel(3)).toBe("3 erros");
+    expect(badgeLabel(150)).toBe("99+ erros");
   });
 });

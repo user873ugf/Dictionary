@@ -333,6 +333,10 @@ modo estrito: frase curta sem contexto não é marcada.
   tem cor, linha (reta, ondulada, pontilhada, tracejada, dupla ou nenhuma), espessura, opacidade da
   linha, fundo e opacidade do fundo, com prévia. Desmarque um tipo para não mostrá-lo na tela. A
   caixa de texto da aba Corrigir usa a mesma aparência para marcar os erros dentro dela.
+- **Selo:** um selo pequeno no canto do campo mostra quantos erros há ("3 erros"), na cor do tipo
+  do primeiro erro. Ele aparece mesmo nos apps que não informam a posição das palavras (onde não há
+  sublinhado). Clique nele para abrir o balão com a lista dos erros; as setas passam de um para o
+  outro.
 - **Balão:** clique numa palavra sublinhada (o cursor de texto parado dentro dela) e abre um balão
   com o tipo de erro, a explicação, a regra e as correções. Clicar numa correção a copia; o texto no
   app continua como está. Também tem "Ver no dicionário", "Adicionar ao dicionário pessoal" (erros
