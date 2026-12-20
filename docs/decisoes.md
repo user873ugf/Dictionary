@@ -64,7 +64,16 @@ Observações:
   um erro, sem o texto mudar, o balão abre. Assim não há gancho de mouse nem de teclado, e a camada
   do sublinhado pode deixar passar todos os cliques para o app.
 - A camada e o balão são janelas que não recebem foco (`focusable(false)`): o campo em que o usuário
-  digita continua com o foco, e o corretor continua lendo o mesmo campo.
+  digita continua com o foco, e o corretor continua lendo o mesmo campo. No Windows elas abrem com
+  `WS_EX_NOACTIVATE` e `SW_SHOWNOACTIVATE`: um `show()` comum ativava a camada, o campo perdia o foco,
+  a leitura seguinte não achava campo e o sublinhado sumia logo depois de aparecer.
+- A janela em primeiro plano decide se o foco está no próprio Dicionário (pelo processo): o WebView2
+  roda em outro processo (`msedgewebview2.exe`), e o elemento em foco sozinho não dizia isso. Com o
+  foco no Dicionário (no balão, por exemplo) o sublinhado sai, mas os erros ficam guardados e voltam
+  sem nova verificação quando o usuário volta ao mesmo campo.
+- O padrão é linha reta com fundo leve, para não confundir com a onda vermelha dos corretores do
+  Windows, do navegador e do Office. Cada tipo de erro tem aparência própria (cor, traço, espessura,
+  opacidades, fundo, visível ou não), salva nas configurações e mandada à camada junto com as marcas.
 - O sublinhado só aparece enquanto o texto está igual ao verificado; ao voltar a digitar, ele some até
   a próxima verificação (redesenhar com o texto mudando exigiria verificar de novo de qualquer jeito).
 - No máximo 40 erros sublinhados por campo; as posições são lidas de novo a cada 0,25 s para

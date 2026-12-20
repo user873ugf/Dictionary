@@ -1,10 +1,12 @@
 <script lang="ts">
-  // Camada do corretor no PC inteiro: só desenha uma onda sob cada erro.
-  // A janela é transparente e não recebe cliques; o Rust a põe sobre o campo
-  // em que o usuário digita e manda os retângulos em pixels físicos.
+  // Camada do corretor no PC inteiro: desenha a linha e o fundo de cada erro
+  // com o estilo escolhido em Configurações. A janela é transparente e não
+  // recebe cliques; o Rust a põe sobre o campo em que o usuário digita e
+  // manda os retângulos em pixels físicos.
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import { categoryInfo, type Category } from "./lib/grammar";
+  import type { Category } from "./lib/grammar";
+  import { cssText, markLayers, styleFor, type UnderlineStyles } from "./lib/underline";
 
   interface Mark {
     index: number;
@@ -12,39 +14,53 @@
     rects: { left: number; top: number; width: number; height: number }[];
   }
 
-  let marks = $state<Mark[]>([]);
+  interface MarksPayload {
+    marks: Mark[];
+    styles: UnderlineStyles;
+  }
+
+  let payload = $state<MarksPayload>({ marks: [], styles: {} as UnderlineStyles });
   let scale = $state(window.devicePixelRatio || 1);
 
-  void listen<Mark[]>("overlay-marks", (e) => {
+  const layers = $derived(
+    payload.marks.flatMap((m) => {
+      const style = styleFor(payload.styles, m.category);
+      return m.rects.flatMap((r, i) =>
+        markLayers(style, {
+          left: r.left / scale,
+          top: r.top / scale,
+          width: r.width / scale,
+          height: r.height / scale,
+        }).map((l, j) => ({ ...l, key: `${m.index}-${i}-${j}` })),
+      );
+    }),
+  );
+
+  void listen<MarksPayload>("overlay-marks", (e) => {
     scale = window.devicePixelRatio || 1;
-    marks = e.payload;
+    payload = e.payload;
   });
   // A janela pode abrir depois do primeiro aviso: pede o que já existe.
-  void invoke<Mark[]>("overlay_marks").then((m) => {
-    if (marks.length === 0) marks = m;
+  void invoke<MarksPayload>("overlay_marks").then((p) => {
+    if (payload.marks.length === 0) payload = p;
   });
 </script>
 
-{#each marks as m (m.index)}
-  {#each m.rects as r, i (i)}
-    <div
-      class="wave"
-      style:left={`${r.left / scale}px`}
-      style:top={`${(r.top + r.height) / scale - 3}px`}
-      style:width={`${r.width / scale}px`}
-      style:--c={categoryInfo(m.category).color}
-    ></div>
-  {/each}
+{#each layers as l (l.key)}
+  <div
+    class="layer"
+    style={cssText(l.css)}
+    style:left={`${l.left}px`}
+    style:top={`${l.top}px`}
+    style:width={`${l.width}px`}
+    style:height={`${l.height}px`}
+  ></div>
 {/each}
 
 <style>
-  .wave {
+  .layer {
     position: fixed;
-    height: 5px;
+    box-sizing: border-box;
     pointer-events: none;
-    /* Onda desenhada com dois gradientes, como o sublinhado do corretor do navegador. */
-    background:
-      radial-gradient(circle at 2px 0, transparent 1.6px, var(--c) 1.7px, var(--c) 2.4px, transparent 2.5px) 0 0 / 4px 5px repeat-x;
-    opacity: 0.95;
   }
 </style>

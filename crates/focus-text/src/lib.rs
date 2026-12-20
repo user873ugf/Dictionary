@@ -204,6 +204,22 @@ impl Reader {
     }
 }
 
+/// Mostra uma janela do app (o sublinhado, o balão) sem tirar o foco do
+/// campo em que o usuário digita. `hwnd` é o identificador da janela no
+/// Windows; nos outros sistemas não faz nada (devolve `false`).
+pub fn show_without_focus(hwnd: isize) -> bool {
+    #[cfg(windows)]
+    {
+        windows::show_without_focus(hwnd);
+        true
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = hwnd;
+        false
+    }
+}
+
 /// Converte a lista de `double` da UI Automation (x, y, largura, altura, …)
 /// em retângulos, sem os vazios.
 pub fn rects_from_doubles(values: &[f64]) -> Vec<Rect> {

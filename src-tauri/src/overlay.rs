@@ -175,17 +175,49 @@ pub fn show_marks<R: Runtime>(app: &AppHandle<R>, area: Rect, marks: &[Mark]) {
     if let Some(st) = app.try_state::<OverlayState>() {
         *st.marks.lock().unwrap() = marks.to_vec();
     }
-    let _ = app.emit_to(OVERLAY, MARKS_EVENT, marks);
+    let payload = MarksPayload {
+        marks: marks.to_vec(),
+        styles: crate::monitor::underline_styles(app),
+    };
+    let _ = app.emit_to(OVERLAY, MARKS_EVENT, payload);
     if !w.is_visible().unwrap_or(false) {
-        let _ = w.show();
+        show_quietly(&w);
     }
+}
+
+/// O que a janela do sublinhado desenha: os trechos e a aparência de cada
+/// tipo de erro (das Configurações).
+#[derive(Debug, Clone, Serialize)]
+pub struct MarksPayload {
+    pub marks: Vec<Mark>,
+    pub styles: crate::settings::UnderlineStyles,
+}
+
+/// Mostra a janela sem tirar o foco do app em que o usuário digita. Sem
+/// isso, o Windows ativa a janela nova, o campo perde o foco e o
+/// sublinhado some logo em seguida.
+fn show_quietly<R: Runtime>(w: &WebviewWindow<R>) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = w.hwnd()
+        && focus_text::show_without_focus(hwnd.0 as isize)
+    {
+        return;
+    }
+    let _ = w.show();
 }
 
 pub fn hide_marks<R: Runtime>(app: &AppHandle<R>) {
     if let Some(w) = app.get_webview_window(OVERLAY)
         && w.is_visible().unwrap_or(false)
     {
-        let _ = app.emit_to(OVERLAY, MARKS_EVENT, Vec::<Mark>::new());
+        let _ = app.emit_to(
+            OVERLAY,
+            MARKS_EVENT,
+            MarksPayload {
+                marks: Vec::new(),
+                styles: crate::monitor::underline_styles(app),
+            },
+        );
         let _ = w.hide();
     }
 }
@@ -228,7 +260,7 @@ pub fn show_balloon<R: Runtime>(app: &AppHandle<R>, issue: &grammar_core::Issue,
         *st.balloon.lock().unwrap() = Some(payload.clone());
     }
     let _ = app.emit_to(BALLOON, BALLOON_EVENT, payload);
-    let _ = w.show();
+    show_quietly(&w);
 }
 
 pub fn hide_balloon<R: Runtime>(app: &AppHandle<R>) {
@@ -246,8 +278,11 @@ pub fn hide_all<R: Runtime>(app: &AppHandle<R>) {
 
 /// Sublinhado atual (a janela pede ao abrir).
 #[tauri::command]
-pub fn overlay_marks(app: AppHandle) -> Vec<Mark> {
-    app.state::<OverlayState>().marks.lock().unwrap().clone()
+pub fn overlay_marks(app: AppHandle) -> MarksPayload {
+    MarksPayload {
+        marks: app.state::<OverlayState>().marks.lock().unwrap().clone(),
+        styles: crate::monitor::underline_styles(&app),
+    }
 }
 
 /// Erro atual do balão (a janela pede ao abrir).

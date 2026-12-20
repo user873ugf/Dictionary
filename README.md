@@ -325,9 +325,13 @@ Em **Configurações › Corretor no PC inteiro**, a opção "Acompanhar o que e
 verificar o texto quando você para de digitar por 1,5 s. Cada frase é corrigida no seu idioma, no
 modo estrito: frase curta sem contexto não é marcada.
 
-- **Sublinhado:** os erros ganham uma onda na cor do tipo (vermelho para ortografia, laranja para
-  gramática…) por cima do próprio app, numa camada transparente que não recebe cliques e não muda
-  nada do que você escreveu. Ao voltar a digitar, o sublinhado some até a próxima verificação.
+- **Sublinhado:** os erros ganham uma linha reta com fundo leve na cor do tipo (vermelho para
+  ortografia, laranja para gramática…) por cima do próprio app, numa camada transparente que não
+  recebe cliques, não tira o foco e não muda nada do que você escreveu. Ao voltar a digitar, o
+  sublinhado some até a próxima verificação.
+- **Aparência:** em Configurações › Corretor no PC inteiro › Aparência das marcas, cada tipo de erro
+  tem cor, linha (reta, ondulada, pontilhada, tracejada, dupla ou nenhuma), espessura, opacidade da
+  linha, fundo e opacidade do fundo, com prévia. Desmarque um tipo para não mostrá-lo na tela.
 - **Balão:** clique numa palavra sublinhada (o cursor de texto parado dentro dela) e abre um balão
   com o tipo de erro, a explicação, a regra e as correções. Clicar numa correção a copia; o texto no
   app continua como está. Também tem "Ver no dicionário", "Adicionar ao dicionário pessoal" (erros
@@ -336,7 +340,8 @@ modo estrito: frase curta sem contexto não é marcada.
   a regra e a correção, sem a frase e sem o app. A palavra que você ainda está digitando (no fim do
   texto) não é gravada. Desligar "Guardar as consultas no histórico" também desliga isto.
 - No fim da aba Corrigir, **Corretor no PC inteiro: o que está acontecendo** mostra o app lido, por
-  que um campo não é lido e cada verificação, para conferir em quais apps funciona.
+  que um campo não é lido, quantos erros foram achados e quantos estão sublinhados na tela, e cada
+  verificação, para conferir em quais apps funciona.
 
 Segurança:
 

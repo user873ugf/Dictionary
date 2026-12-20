@@ -103,6 +103,129 @@ impl Default for GrammarSettings {
     }
 }
 
+/// Traço da linha sob o erro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineStyle {
+    Wavy,
+    Straight,
+    Dotted,
+    Dashed,
+    Double,
+    /// Sem linha (só o fundo).
+    None,
+}
+
+/// Aparência das marcas de um tipo de erro no corretor do PC inteiro.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MarkStyle {
+    /// Mostrar este tipo de erro na tela.
+    pub visible: bool,
+    /// Cor em `#rrggbb`.
+    pub color: String,
+    pub line: LineStyle,
+    /// Espessura da linha em pixels (1 a 6).
+    pub thickness: u8,
+    /// Opacidade da linha, de 0 a 100.
+    pub line_opacity: u8,
+    /// Fundo colorido atrás da palavra, como um marca-texto.
+    pub background: bool,
+    /// Opacidade do fundo, de 0 a 100.
+    pub background_opacity: u8,
+}
+
+impl MarkStyle {
+    fn with_color(color: &str) -> MarkStyle {
+        MarkStyle {
+            color: color.into(),
+            ..MarkStyle::default()
+        }
+    }
+
+    /// Valores fora da faixa voltam para dentro (arquivo editado à mão).
+    pub fn clamped(mut self) -> MarkStyle {
+        self.thickness = self.thickness.clamp(1, 6);
+        self.line_opacity = self.line_opacity.min(100);
+        self.background_opacity = self.background_opacity.min(100);
+        let hex = self.color.trim_start_matches('#');
+        if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            self.color = "#e53935".into();
+        }
+        self
+    }
+}
+
+impl Default for MarkStyle {
+    /// Linha reta e grossa com um fundo leve: diferente da onda vermelha
+    /// dos corretores do Windows, do navegador e do Word.
+    fn default() -> Self {
+        MarkStyle {
+            visible: true,
+            color: "#e53935".into(),
+            line: LineStyle::Straight,
+            thickness: 3,
+            line_opacity: 90,
+            background: true,
+            background_opacity: 15,
+        }
+    }
+}
+
+/// Aparência de cada tipo de erro (as mesmas cores da aba Corrigir).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UnderlineStyles {
+    pub spelling: MarkStyle,
+    pub grammar: MarkStyle,
+    pub punctuation: MarkStyle,
+    pub typography: MarkStyle,
+    pub confused_words: MarkStyle,
+    pub style: MarkStyle,
+    pub other: MarkStyle,
+}
+
+impl Default for UnderlineStyles {
+    fn default() -> Self {
+        UnderlineStyles {
+            spelling: MarkStyle::with_color("#e53935"),
+            grammar: MarkStyle::with_color("#ef8f00"),
+            punctuation: MarkStyle::with_color("#8e24aa"),
+            typography: MarkStyle::with_color("#00897b"),
+            confused_words: MarkStyle::with_color("#d81b60"),
+            style: MarkStyle::with_color("#1e88e5"),
+            other: MarkStyle::with_color("#757575"),
+        }
+    }
+}
+
+impl UnderlineStyles {
+    pub fn clamped(self) -> UnderlineStyles {
+        UnderlineStyles {
+            spelling: self.spelling.clamped(),
+            grammar: self.grammar.clamped(),
+            punctuation: self.punctuation.clamped(),
+            typography: self.typography.clamped(),
+            confused_words: self.confused_words.clamped(),
+            style: self.style.clamped(),
+            other: self.other.clamped(),
+        }
+    }
+
+    pub fn get(&self, category: grammar_core::Category) -> &MarkStyle {
+        use grammar_core::Category as C;
+        match category {
+            C::Spelling => &self.spelling,
+            C::Grammar => &self.grammar,
+            C::Punctuation => &self.punctuation,
+            C::Typography => &self.typography,
+            C::ConfusedWords => &self.confused_words,
+            C::Style => &self.style,
+            C::Other => &self.other,
+        }
+    }
+}
+
 /// Corretor no PC inteiro (fase 8B): lê o campo em que o usuário está
 /// digitando, em qualquer app, e verifica o texto quando ele para de digitar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,6 +237,8 @@ pub struct MonitorSettings {
     pub excluded_apps: Vec<String>,
     /// Quanto tempo o texto precisa ficar parado para ser verificado (ms).
     pub idle_ms: u64,
+    /// Aparência das marcas na tela, por tipo de erro.
+    pub underline: UnderlineStyles,
 }
 
 impl Default for MonitorSettings {
@@ -125,6 +250,7 @@ impl Default for MonitorSettings {
                 .map(|s| s.to_string())
                 .collect(),
             idle_ms: 1500,
+            underline: UnderlineStyles::default(),
         }
     }
 }
@@ -262,6 +388,27 @@ mod tests {
         // Arquivos antigos, sem a lista, ficam com português e inglês.
         let old: GrammarSettings = serde_json::from_str(r#"{"picky":true}"#).unwrap();
         assert_eq!(old.languages, ["pt", "en"]);
+    }
+
+    #[test]
+    fn underline_styles_default_and_clamp() {
+        let s = UnderlineStyles::default();
+        assert_eq!(s.grammar.color, "#ef8f00");
+        assert_eq!(s.spelling.line, LineStyle::Straight);
+        assert!(s.spelling.background);
+        assert_eq!(s.get(grammar_core::Category::Style).color, "#1e88e5");
+        // Campos que faltam voltam ao padrão; valores absurdos voltam à faixa.
+        let m: MonitorSettings = serde_json::from_str(
+            r#"{"underline":{"spelling":{"color":"azul","thickness":40,"line":"wavy","background_opacity":250}}}"#,
+        )
+        .unwrap();
+        let sp = m.underline.clone().clamped().spelling;
+        assert_eq!(sp.color, "#e53935");
+        assert_eq!(sp.thickness, 6);
+        assert_eq!(sp.line, LineStyle::Wavy);
+        assert_eq!(sp.background_opacity, 100);
+        assert!(sp.visible);
+        assert_eq!(m.underline.grammar, UnderlineStyles::default().grammar);
     }
 
     #[test]

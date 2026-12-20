@@ -5,7 +5,7 @@
 
 use std::hash::{Hash, Hasher};
 
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND};
 use windows::Win32::System::Com::SAFEARRAY;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
@@ -24,6 +24,11 @@ use windows::Win32::UI::Accessibility::{
     TextPatternRangeEndpoint_Start, TextUnit_Character, UIA_CONTROLTYPE_ID,
     UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
     UIA_IsReadOnlyAttributeId, UIA_TextPatternId, UIA_ValuePatternId,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, HWND_TOPMOST,
+    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 use windows::core::{Interface, PWSTR};
 
@@ -77,6 +82,20 @@ impl Reader {
 
     pub(crate) fn read(&self, policy: &Policy) -> Result<Focus, String> {
         unsafe {
+            // Janela em primeiro plano do próprio app: o conteúdo dela roda em
+            // outro processo (msedgewebview2.exe), então o pid do elemento
+            // não basta.
+            let foreground = GetForegroundWindow();
+            if !foreground.is_invalid() {
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(foreground, Some(&mut pid));
+                if pid == policy.own_pid {
+                    return Ok(Focus::Skipped {
+                        app: None,
+                        reason: Skip::OwnApp,
+                    });
+                }
+            }
             let element = match self.automation.GetFocusedElement() {
                 Ok(e) => e,
                 // Sem foco (área de trabalho) ou app que não responde.
@@ -354,5 +373,28 @@ fn process_name(pid: u32) -> Option<String> {
         ok.ok()?;
         let path = String::from_utf16_lossy(&buf[..len as usize]);
         path.rsplit(['\\', '/']).next().map(str::to_string)
+    }
+}
+
+/// Mostra a janela sem ativá-la (o foco fica no app em que o usuário digita)
+/// e a deixa sempre no topo e fora da barra de tarefas e do Alt+Tab.
+pub(crate) fn show_without_focus(hwnd: isize) {
+    unsafe {
+        let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let wanted = ex | WS_EX_NOACTIVATE.0 as isize | WS_EX_TOOLWINDOW.0 as isize;
+        if wanted != ex {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted);
+        }
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
     }
 }

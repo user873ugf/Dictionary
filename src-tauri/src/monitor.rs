@@ -25,7 +25,7 @@ use std::collections::HashSet;
 
 use focus_text::{FieldKey, Focus, Policy, Reader, Skip, Watcher};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::SettingsState;
 use crate::overlay;
@@ -64,6 +64,12 @@ pub enum Watch {
     Watching {
         app: String,
         control: String,
+        /// Erros na última verificação deste texto.
+        errors: usize,
+        /// Erros sublinhados na tela agora.
+        marked: usize,
+        /// O app deu a posição das palavras (sem isso, não há sublinhado).
+        positions: bool,
     },
     Checking {
         app: String,
@@ -124,6 +130,18 @@ impl Default for MonitorState {
     }
 }
 
+/// Aparência do sublinhado de cada tipo de erro (Configurações).
+pub fn underline_styles<R: Runtime>(app: &AppHandle<R>) -> crate::settings::UnderlineStyles {
+    app.state::<SettingsState>()
+        .current
+        .lock()
+        .unwrap()
+        .monitor
+        .underline
+        .clone()
+        .clamped()
+}
+
 fn monitor_settings(app: &AppHandle) -> MonitorSettings {
     app.state::<SettingsState>()
         .current
@@ -182,6 +200,21 @@ struct Shown {
     /// Erro aberto no balão.
     balloon: Option<usize>,
     marks: Option<(focus_text::Rect, Vec<overlay::Mark>)>,
+    /// O app deu a posição das palavras na última leitura.
+    positions: bool,
+}
+
+/// Estado "lendo o campo", com o que está sublinhado agora.
+fn watching(app: String, control: String, shown: Option<&Shown>) -> Watch {
+    Watch::Watching {
+        app,
+        control,
+        errors: shown.map_or(0, |s| s.issues.len()),
+        marked: shown
+            .and_then(|s| s.marks.as_ref())
+            .map_or(0, |(_, marks)| marks.len()),
+        positions: shown.is_none_or(|s| s.positions),
+    }
 }
 
 /// Erros já gravados no histórico neste campo (regra + palavra), para não
@@ -252,11 +285,13 @@ fn record_errors(
 fn refresh_marks(app: &AppHandle, reader: &Reader, shown: &mut Shown) {
     let Some(located) = reader.locate(shown.key, &shown.spans) else {
         // Campo sem posições (só ValuePattern): sem sublinhado.
+        shown.positions = false;
         if shown.marks.take().is_some() {
             overlay::hide_marks(app);
         }
         return;
     };
+    shown.positions = true;
     let spans: Vec<_> = located
         .rects
         .iter()
@@ -368,6 +403,28 @@ fn run(app: AppHandle) {
                 clear(&mut shown);
                 set_watch(&app, Watch::Idle, true);
             }
+            Ok(Focus::Skipped {
+                app: _,
+                reason: Skip::OwnApp,
+            }) => {
+                // Foco no próprio Dicionário (o balão, a janela principal):
+                // o sublinhado some, mas os erros ficam para quando o usuário
+                // voltar ao mesmo campo, sem verificar de novo.
+                if let Some(s) = shown.as_mut()
+                    && s.marks.take().is_some()
+                {
+                    overlay::hide_marks(&app);
+                }
+                set_watch(
+                    &app,
+                    Watch::Skipped {
+                        app: None,
+                        reason: Skip::OwnApp,
+                        message: Skip::OwnApp.describe().into(),
+                    },
+                    true,
+                );
+            }
             Ok(Focus::Skipped { app: owner, reason }) => {
                 watcher.forget();
                 clear(&mut shown);
@@ -384,14 +441,6 @@ fn run(app: AppHandle) {
             Ok(Focus::Field(field)) => {
                 let name = field.app.process.clone();
                 let control = field.control.to_string();
-                set_watch(
-                    &app,
-                    Watch::Watching {
-                        app: name.clone(),
-                        control: control.clone(),
-                    },
-                    true,
-                );
                 let hash = focus_text::text_hash(&field.text);
                 // Texto mudou (o usuário voltou a digitar) ou outro campo: o
                 // sublinhado antigo sai até a próxima verificação.
@@ -405,6 +454,11 @@ fn run(app: AppHandle) {
                     s.bounds = field.bounds;
                     refresh_marks(&app, r, s);
                 }
+                set_watch(
+                    &app,
+                    watching(name.clone(), control.clone(), shown.as_ref()),
+                    true,
+                );
                 if watcher.observe(field.key, hash, Instant::now()) && !field.text.trim().is_empty()
                 {
                     set_watch(&app, Watch::Checking { app: name.clone() }, true);
@@ -436,8 +490,14 @@ fn run(app: AppHandle) {
                                     issues: result.issues.clone(),
                                 },
                             );
-                            let issues: Vec<_> =
-                                result.issues.into_iter().take(MAX_MARKS).collect();
+                            // Tipos desmarcados em Configurações não aparecem na tela.
+                            let styles = underline_styles(&app);
+                            let issues: Vec<_> = result
+                                .issues
+                                .into_iter()
+                                .filter(|i| styles.get(i.category).visible)
+                                .take(MAX_MARKS)
+                                .collect();
                             if !issues.is_empty() {
                                 let mut s = Shown {
                                     key,
@@ -448,11 +508,12 @@ fn run(app: AppHandle) {
                                     caret: None,
                                     balloon: None,
                                     marks: None,
+                                    positions: true,
                                 };
                                 refresh_marks(&app, r, &mut s);
                                 shown = Some(s);
                             }
-                            set_watch(&app, Watch::Watching { app: name, control }, true);
+                            set_watch(&app, watching(name, control, shown.as_ref()), true);
                         }
                         Err(message) => set_watch(&app, Watch::Error { message }, true),
                     }
