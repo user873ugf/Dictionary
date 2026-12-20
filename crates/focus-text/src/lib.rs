@@ -189,8 +189,9 @@ pub struct Located {
 
 impl Reader {
     /// Retângulos dos trechos `spans` (início e tamanho em UTF-16) e posição
-    /// do cursor, se o campo em foco ainda é `key`. `None` se o foco mudou
-    /// ou o app não dá as posições (campos só com ValuePattern).
+    /// do cursor no campo `key`: o em foco ou, se o foco saiu, o último lido.
+    /// Trechos cobertos por outra janela ficam de fora. `None` se o campo
+    /// sumiu ou o app não dá as posições (campos só com ValuePattern).
     pub fn locate(&self, key: FieldKey, spans: &[(usize, usize)]) -> Option<Located> {
         #[cfg(windows)]
         {
@@ -199,6 +200,23 @@ impl Reader {
         #[cfg(not(windows))]
         {
             let _ = (key, spans);
+            None
+        }
+    }
+}
+
+impl Reader {
+    /// O último campo lido, depois que o foco saiu dele (o usuário clicou
+    /// fora): hash do texto atual e retângulo na tela. `None` se ele sumiu,
+    /// a janela foi minimizada, está coberta ou é outro campo.
+    pub fn kept(&self, key: FieldKey) -> Option<(u64, Rect)> {
+        #[cfg(windows)]
+        {
+            self.inner.kept(key)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = key;
             None
         }
     }

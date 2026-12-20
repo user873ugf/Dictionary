@@ -241,6 +241,12 @@ pub struct MonitorSettings {
     pub underline: UnderlineStyles,
 }
 
+/// Pausa curta antes de verificar (tempo real: marca enquanto o usuário
+/// escreve, entre uma palavra e outra).
+pub const REALTIME_IDLE_MS: u64 = 500;
+/// Padrão antigo (antes do tempo real), trocado ao ler as configurações.
+const OLD_IDLE_MS: u64 = 1500;
+
 impl Default for MonitorSettings {
     fn default() -> Self {
         MonitorSettings {
@@ -249,7 +255,7 @@ impl Default for MonitorSettings {
                 .iter()
                 .map(|s| s.to_string())
                 .collect(),
-            idle_ms: 1500,
+            idle_ms: REALTIME_IDLE_MS,
             underline: UnderlineStyles::default(),
         }
     }
@@ -289,10 +295,20 @@ impl Default for Shortcuts {
 impl Settings {
     /// Lê o arquivo; se não existir ou estiver corrompido, usa os padrões.
     pub fn load(path: &Path) -> Settings {
-        fs::read_to_string(path)
+        let mut s: Settings = fs::read_to_string(path)
             .ok()
             .and_then(|json| serde_json::from_str(&json).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        s.migrate();
+        s
+    }
+
+    /// Ajustes de versões antigas do arquivo.
+    fn migrate(&mut self) {
+        // O padrão antigo esperava 1,5 s parado; o tempo real usa 0,5 s.
+        if self.monitor.idle_ms == OLD_IDLE_MS {
+            self.monitor.idle_ms = REALTIME_IDLE_MS;
+        }
     }
 
     /// Grava o arquivo, criando a pasta se preciso. Escreve num arquivo
@@ -438,5 +454,15 @@ mod tests {
             Settings::default()
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn old_idle_default_becomes_realtime() {
+        let mut s: Settings = serde_json::from_str(r#"{"monitor":{"idle_ms":1500}}"#).unwrap();
+        s.migrate();
+        assert_eq!(s.monitor.idle_ms, REALTIME_IDLE_MS);
+        let mut s: Settings = serde_json::from_str(r#"{"monitor":{"idle_ms":3000}}"#).unwrap();
+        s.migrate();
+        assert_eq!(s.monitor.idle_ms, 3000);
     }
 }

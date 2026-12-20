@@ -35,9 +35,9 @@ pub const STATUS_EVENT: &str = "monitor-status";
 pub const RESULT_EVENT: &str = "monitor-result";
 
 /// Intervalo entre leituras do campo em foco.
-const POLL: Duration = Duration::from_millis(400);
+const POLL: Duration = Duration::from_millis(250);
 /// Intervalo com erros sublinhados na tela.
-const FAST_POLL: Duration = Duration::from_millis(250);
+const FAST_POLL: Duration = Duration::from_millis(200);
 /// Intervalo com o corretor desligado ou pausado.
 const IDLE_POLL: Duration = Duration::from_secs(1);
 
@@ -193,6 +193,9 @@ pub fn start(app: &AppHandle) {
 struct Shown {
     key: FieldKey,
     hash: u64,
+    /// Texto verificado (só na memória, para as marcas acompanharem a
+    /// digitação); some junto com as marcas.
+    text: String,
     bounds: focus_text::Rect,
     issues: Vec<grammar_core::Issue>,
     spans: Vec<(usize, usize)>,
@@ -207,9 +210,41 @@ struct Shown {
     positions: bool,
     /// Leituras seguidas sem posição (a marca só sai depois de várias).
     misses: u8,
+    /// Leituras seguidas, com o foco fora, sem achar o campo na tela.
+    lost: u8,
     /// Selo mostrado: retângulo do campo e número de erros quando foi posto,
     /// e onde o selo ficou.
     badge: Option<(focus_text::Rect, usize, focus_text::Rect)>,
+}
+
+/// O foco saiu do campo (o usuário clicou fora dele, abriu um menu, foi
+/// para outro app): as marcas ficam enquanto o campo continua na tela com o
+/// mesmo texto. Saem quando o texto muda, a janela é minimizada ou coberta,
+/// ou o campo some (depois de algumas leituras, para não piscar).
+fn keep_unfocused(app: &AppHandle, reader: &Reader, shown: &mut Option<Shown>) {
+    let Some(s) = shown.as_mut() else {
+        return;
+    };
+    match reader.kept(s.key) {
+        Some((hash, bounds)) if hash == s.hash => {
+            s.lost = 0;
+            s.bounds = bounds;
+            refresh_marks(app, reader, s);
+            refresh_badge(app, s);
+        }
+        Some(_) => {
+            // O texto mudou sem o usuário estar no campo (o app o limpou).
+            overlay::hide_all(app);
+            *shown = None;
+        }
+        None => {
+            s.lost = s.lost.saturating_add(1);
+            if s.lost >= MAX_MISSES {
+                overlay::hide_all(app);
+                *shown = None;
+            }
+        }
+    }
 }
 
 /// Põe (ou move) o selo com o número de erros no canto do campo. Aparece
@@ -275,6 +310,72 @@ impl Recorded {
 /// O erro termina no fim do texto, colado numa letra: é a palavra que o
 /// usuário ainda está digitando ("conhe|"). Aparece sublinhado, mas não vai
 /// para o histórico.
+/// Desloca os erros da verificação anterior para o texto novo, enquanto o
+/// usuário escreve (as marcas acompanham o texto até a próxima verificação).
+/// O trecho editado é achado pelo começo e pelo fim iguais; os erros antes
+/// dele ficam, os depois andam junto, e os que tocam nele saem (a palavra
+/// que está sendo corrigida). Posições em unidades UTF-16.
+pub fn shift_issues(
+    old: &str,
+    new: &str,
+    issues: Vec<grammar_core::Issue>,
+) -> Vec<grammar_core::Issue> {
+    let a: Vec<u16> = old.encode_utf16().collect();
+    let b: Vec<u16> = new.encode_utf16().collect();
+    let word = |s: &[u16], i: usize| {
+        s.get(i)
+            .and_then(|&u| char::from_u32(u as u32))
+            .is_some_and(char::is_alphanumeric)
+    };
+    let mut prefix = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    // Edição no meio de uma palavra conta a palavra inteira como editada
+    // ("escrevendo erado" → "erado" não pode virar "e" + "rado").
+    while prefix > 0 && word(&a, prefix - 1) && (word(&a, prefix) || word(&b, prefix)) {
+        prefix -= 1;
+    }
+    let max_suffix = a.len().min(b.len()) - prefix;
+    let mut suffix = a
+        .iter()
+        .rev()
+        .zip(b.iter().rev())
+        .take(max_suffix)
+        .take_while(|(x, y)| x == y)
+        .count();
+    while suffix > 0 && {
+        let (sa, sb) = (a.len() - suffix, b.len() - suffix);
+        word(&a, sa) && ((sa > 0 && word(&a, sa - 1)) || (sb > 0 && word(&b, sb - 1)))
+    } {
+        suffix -= 1;
+    }
+    // Trecho trocado: a[prefix..a.len()-suffix] virou b[prefix..b.len()-suffix].
+    let old_end = a.len() - suffix;
+    let delta = b.len() as isize - a.len() as isize;
+    issues
+        .into_iter()
+        .filter_map(|mut i| {
+            let end = i.offset + i.length;
+            if end < prefix || (end == prefix && prefix < old_end) {
+                // Antes da edição (ou colado nela, se foi apagado algo).
+                Some(i)
+            } else if i.offset > old_end || (i.offset == old_end && old_end > prefix) {
+                i.offset = (i.offset as isize + delta) as usize;
+                Some(i)
+            } else if end == prefix && prefix == old_end {
+                // Inserção logo depois do erro: se emendou letras na palavra,
+                // ela mudou; se foi um espaço ou pontuação, o erro continua.
+                let typed = &b[prefix..b.len() - suffix];
+                let continues_word = char::decode_utf16(typed.iter().copied())
+                    .next()
+                    .and_then(|c| c.ok())
+                    .is_some_and(char::is_alphanumeric);
+                (!continues_word).then_some(i)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
 pub fn still_typing(text: &str, issue: &grammar_core::Issue) -> bool {
     let len: usize = text.encode_utf16().count();
     issue.offset + issue.length >= len && text.chars().last().is_some_and(char::is_alphanumeric)
@@ -403,8 +504,6 @@ fn run(app: AppHandle) {
     let mut shown: Option<Shown> = None;
     let mut recorded = Recorded::default();
     let own_pid = std::process::id();
-    // Leituras seguidas sem campo em foco (Nothing ou erro do app).
-    let mut lost: u8 = 0;
     let clear = |shown: &mut Option<Shown>| {
         if shown.take().is_some() {
             overlay::hide_all(&app);
@@ -474,12 +573,9 @@ fn run(app: AppHandle) {
         };
         match r.read(&policy) {
             Ok(Focus::Nothing) => {
-                lost = lost.saturating_add(1);
-                if shown.is_none() || lost >= MAX_MISSES {
-                    watcher.forget();
-                    clear(&mut shown);
-                    set_watch(&app, Watch::Idle, true);
-                }
+                watcher.forget();
+                keep_unfocused(&app, r, &mut shown);
+                set_watch(&app, Watch::Idle, true);
             }
             Ok(Focus::Skipped {
                 app: _,
@@ -505,7 +601,7 @@ fn run(app: AppHandle) {
             }
             Ok(Focus::Skipped { app: owner, reason }) => {
                 watcher.forget();
-                clear(&mut shown);
+                keep_unfocused(&app, r, &mut shown);
                 set_watch(
                     &app,
                     Watch::Skipped {
@@ -517,17 +613,32 @@ fn run(app: AppHandle) {
                 );
             }
             Ok(Focus::Field(field)) => {
-                lost = 0;
                 let name = field.app.process.clone();
                 let control = field.control.to_string();
                 let hash = focus_text::text_hash(&field.text);
-                // Texto mudou (o usuário voltou a digitar) ou outro campo: o
-                // sublinhado antigo sai até a próxima verificação.
-                if shown
-                    .as_ref()
-                    .is_some_and(|s| s.key != field.key || s.hash != hash)
-                {
+                // Outro campo: as marcas saem. Mesmo campo com o texto mudado
+                // (o usuário está escrevendo): as marcas acompanham o texto
+                // até a próxima verificação, sem a palavra sendo editada.
+                if shown.as_ref().is_some_and(|s| s.key != field.key) {
                     clear(&mut shown);
+                }
+                if let Some(s) = shown.as_mut()
+                    && s.hash != hash
+                {
+                    let issues = shift_issues(&s.text, &field.text, std::mem::take(&mut s.issues));
+                    s.issues = issues
+                        .into_iter()
+                        .filter(|i| !still_typing(&field.text, i))
+                        .collect();
+                    s.spans = s.issues.iter().map(|i| (i.offset, i.length)).collect();
+                    s.text = field.text.clone();
+                    s.hash = hash;
+                    if s.balloon.take().is_some() {
+                        overlay::hide_balloon(&app);
+                    }
+                    if s.issues.is_empty() {
+                        clear(&mut shown);
+                    }
                 }
                 if let Some(s) = shown.as_mut() {
                     s.bounds = field.bounds;
@@ -572,25 +683,39 @@ fn run(app: AppHandle) {
                             );
                             // Tipos desmarcados em Configurações não aparecem na tela.
                             let styles = underline_styles(&app);
+                            // A palavra ainda sendo digitada (no fim do texto)
+                            // só é marcada quando o usuário sai dela.
                             let issues: Vec<_> = result
                                 .issues
                                 .into_iter()
                                 .filter(|i| styles.get(i.category).visible)
+                                .filter(|i| !still_typing(&text, i))
                                 .take(MAX_MARKS)
                                 .collect();
-                            if !issues.is_empty() {
+                            if issues.is_empty() {
+                                clear(&mut shown);
+                            } else {
+                                // Mesmo campo: reaproveita o que já está na
+                                // tela, para as marcas não piscarem a cada
+                                // verificação.
+                                let old = shown.take().filter(|s| s.key == key);
+                                if old.as_ref().is_some_and(|o| o.balloon.is_some()) {
+                                    overlay::hide_balloon(&app);
+                                }
                                 let mut s = Shown {
                                     key,
                                     hash,
+                                    text: text.clone(),
                                     bounds,
                                     spans: issues.iter().map(|i| (i.offset, i.length)).collect(),
                                     issues,
-                                    caret: None,
+                                    caret: old.as_ref().and_then(|o| o.caret),
                                     balloon: None,
-                                    marks: None,
+                                    marks: old.as_ref().and_then(|o| o.marks.clone()),
                                     positions: true,
                                     misses: 0,
-                                    badge: None,
+                                    lost: 0,
+                                    badge: old.as_ref().and_then(|o| o.badge),
                                 };
                                 refresh_marks(&app, r, &mut s);
                                 refresh_badge(&app, &mut s);
@@ -603,12 +728,9 @@ fn run(app: AppHandle) {
                 }
             }
             Err(message) => {
-                lost = lost.saturating_add(1);
-                if shown.is_none() || lost >= MAX_MISSES {
-                    watcher.forget();
-                    clear(&mut shown);
-                    set_watch(&app, Watch::Error { message }, true);
-                }
+                watcher.forget();
+                keep_unfocused(&app, r, &mut shown);
+                set_watch(&app, Watch::Error { message }, true);
             }
         }
         // Mais rápido com erros na tela, para o balão abrir logo após o clique.
@@ -700,6 +822,51 @@ mod tests {
             urls: vec![],
             language: "pt-BR".into(),
         }
+    }
+
+    fn offsets(issues: &[grammar_core::Issue]) -> Vec<(usize, &str)> {
+        issues
+            .iter()
+            .map(|i| (i.offset, i.error.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn marks_follow_the_text_while_typing() {
+        let old = "eu estou escrevendo erado agora";
+        let issues = vec![issue(3, "estou"), issue(20, "erado")];
+        // Digitou no fim: nada muda.
+        let new = "eu estou escrevendo erado agora mesmo";
+        assert_eq!(
+            offsets(&shift_issues(old, new, issues.clone())),
+            vec![(3, "estou"), (20, "erado")]
+        );
+        // Inseriu antes dos dois: os dois andam.
+        let new = "ah eu estou escrevendo erado agora";
+        assert_eq!(
+            offsets(&shift_issues(old, new, issues.clone())),
+            vec![(6, "estou"), (23, "erado")]
+        );
+        // Editou dentro de "erado": ele sai, "estou" fica.
+        let new = "eu estou escrevendo errado agora";
+        assert_eq!(
+            offsets(&shift_issues(old, new, issues.clone())),
+            vec![(3, "estou")]
+        );
+        // Apagou uma palavra entre os dois: o segundo volta.
+        let new = "eu estou erado agora";
+        assert_eq!(
+            offsets(&shift_issues(old, new, issues.clone())),
+            vec![(3, "estou"), (9, "erado")]
+        );
+        // Emendou letras logo depois do erro: a palavra mudou.
+        let old = "erado";
+        assert!(shift_issues(old, "erados", vec![issue(0, "erado")]).is_empty());
+        // Um espaço depois do erro: continua.
+        assert_eq!(
+            shift_issues(old, "erado ", vec![issue(0, "erado")]).len(),
+            1
+        );
     }
 
     #[test]

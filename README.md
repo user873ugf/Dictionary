@@ -322,13 +322,16 @@ No Windows, o Java roda sem janela e fecha junto com o app, mesmo se o app trava
 
 Em **Configurações › Corretor no PC inteiro**, a opção "Acompanhar o que eu escrevo em qualquer app"
 (desligada por padrão) faz o app ler o campo em que você está digitando, em qualquer programa, e
-verificar o texto quando você para de digitar por 1,5 s. Cada frase é corrigida no seu idioma, no
+verificar o texto a cada pausa curta (0,5 s), enquanto você escreve. Cada frase é corrigida no seu idioma, no
 modo estrito: frase curta sem contexto não é marcada.
 
 - **Sublinhado:** os erros ganham uma linha reta com fundo leve na cor do tipo (vermelho para
   ortografia, laranja para gramática…) por cima do próprio app, numa camada transparente que não
-  recebe cliques, não tira o foco e não muda nada do que você escreveu. Ao voltar a digitar, o
-  sublinhado some até a próxima verificação.
+  recebe cliques, não tira o foco e não muda nada do que você escreveu. Enquanto você digita, as
+  marcas acompanham o texto; só a palavra que você está editando perde a marca até a próxima
+  verificação. A palavra que você ainda está escrevendo (no fim do texto) só é marcada quando você
+  sai dela. As marcas continuam quando você clica fora do campo, enquanto ele estiver visível com o
+  mesmo texto; saem se a janela for minimizada ou coberta.
 - **Aparência:** em Configurações › Corretor no PC inteiro › Aparência das marcas, cada tipo de erro
   tem cor, linha (reta, ondulada, pontilhada, tracejada, dupla ou nenhuma), espessura, opacidade da
   linha, fundo e opacidade do fundo, com prévia. Desmarque um tipo para não mostrá-lo na tela. A
@@ -350,7 +353,7 @@ modo estrito: frase curta sem contexto não é marcada.
 
 Segurança:
 
-- Não é um registro de teclas. A cada 0,4 s o app pergunta ao Windows, pela UI Automation (a mesma
+- Não é um registro de teclas. A cada 0,25 s o app pergunta ao Windows, pela UI Automation (a mesma
   acessibilidade dos leitores de tela), qual campo está em foco e o que está escrito nele.
 - O texto fica só na memória durante a verificação e é descartado. Nada dele vai para o disco ou
   para fora do computador; o histórico recebe só o erro. A aba Corrigir recebe só as palavras

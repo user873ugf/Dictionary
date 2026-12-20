@@ -27,10 +27,11 @@ use windows::Win32::UI::Accessibility::{
     UIA_IsReadOnlyAttributeId, UIA_TextPatternId, UIA_ValuePatternId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GUITHREADINFO, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo,
-    GetWindowLongPtrW, GetWindowThreadProcessId, HWND_TOPMOST, SMTO_ABORTIFHUNG, SW_SHOWNOACTIVATE,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageTimeoutW, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GA_ROOT, GUITHREADINFO, GWL_EXSTYLE, GetAncestor, GetClassNameW, GetForegroundWindow,
+    GetGUIThreadInfo, GetWindowLongPtrW, GetWindowThreadProcessId, HWND_TOPMOST, IsIconic,
+    IsWindowVisible, SMTO_ABORTIFHUNG, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SendMessageTimeoutW, SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WindowFromPoint,
 };
 use windows::core::{Interface, PWSTR};
 
@@ -45,6 +46,16 @@ const TIMEOUT_MS: u32 = 800;
 pub(crate) struct Reader {
     automation: IUIAutomation,
     com: bool,
+    /// Último campo lido, para as marcas ficarem quando o foco sai dele
+    /// (só a referência ao campo, nunca o texto).
+    kept: std::cell::RefCell<Option<Kept>>,
+}
+
+struct Kept {
+    key: FieldKey,
+    element: IUIAutomationElement,
+    /// Janela principal do app do campo (a que estava em primeiro plano).
+    root: HWND,
 }
 
 impl Drop for Reader {
@@ -79,7 +90,11 @@ impl Reader {
                 let _ = a2.SetTransactionTimeout(TIMEOUT_MS);
             }
         }
-        Ok(Reader { automation, com })
+        Ok(Reader {
+            automation,
+            com,
+            kept: std::cell::RefCell::new(None),
+        })
     }
 
     pub(crate) fn read(&self, policy: &Policy) -> Result<Focus, String> {
@@ -103,17 +118,126 @@ impl Reader {
                 // Sem foco (área de trabalho) ou app que não responde.
                 Err(_) => return Ok(Focus::Nothing),
             };
-            read_element(&element, policy)
+            let focus = read_element(&element, policy);
+            if let Ok(Focus::Field(field)) = &focus {
+                let same = self
+                    .kept
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|k| k.key == field.key);
+                if !same || !foreground.is_invalid() {
+                    *self.kept.borrow_mut() = Some(Kept {
+                        key: field.key,
+                        element: element.clone(),
+                        root: foreground,
+                    });
+                }
+            }
+            focus
+        }
+    }
+
+    /// Estado do último campo lido quando o foco já saiu dele: o hash do
+    /// texto e o retângulo. `None` se ele sumiu, a janela foi minimizada ou
+    /// outra janela o cobre.
+    pub(crate) fn kept(&self, key: FieldKey) -> Option<(u64, Rect)> {
+        unsafe {
+            let kept = self.kept.borrow();
+            let k = kept.as_ref().filter(|k| k.key == key)?;
+            if field_key(&k.element)? != key {
+                return None;
+            }
+            if !k.root.is_invalid()
+                && (!IsWindowVisible(k.root).as_bool() || IsIconic(k.root).as_bool())
+            {
+                return None;
+            }
+            let r = k.element.CurrentBoundingRectangle().ok()?;
+            let bounds = Rect {
+                left: r.left,
+                top: r.top,
+                width: r.right - r.left,
+                height: r.bottom - r.top,
+            };
+            if bounds.width <= 0 || bounds.height <= 0 {
+                return None;
+            }
+            // Outra janela por cima do meio do campo: as marcas saem.
+            if !self.shows(
+                k.root,
+                bounds.left + bounds.width / 2,
+                bounds.top + bounds.height / 2,
+            ) {
+                return None;
+            }
+            let text = element_text(&k.element)?;
+            Some((crate::text_hash(&text), bounds))
+        }
+    }
+
+    /// O ponto mostra a janela `root` (ou uma janela do próprio Dicionário,
+    /// como o selo e o balão, que ficam por cima de propósito)?
+    unsafe fn shows(&self, root: HWND, x: i32, y: i32) -> bool {
+        unsafe {
+            if root.is_invalid() {
+                return true;
+            }
+            let hit = WindowFromPoint(POINT { x, y });
+            if hit.is_invalid() {
+                return false;
+            }
+            let top = GetAncestor(hit, GA_ROOT);
+            if top == root {
+                return true;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(top, Some(&mut pid));
+            pid == std::process::id()
         }
     }
 
     pub(crate) fn locate(&self, key: FieldKey, spans: &[(usize, usize)]) -> Option<Located> {
         unsafe {
-            let element = self.automation.GetFocusedElement().ok()?;
-            if field_key(&element)? != key {
-                return None;
+            // O campo em foco, ou o último lido (o usuário clicou fora dele).
+            let focused = self
+                .automation
+                .GetFocusedElement()
+                .ok()
+                .filter(|e| field_key(e) == Some(key));
+            let (element, root) = match focused {
+                Some(e) => (e, self.kept_root(key)),
+                None => {
+                    let kept = self.kept.borrow();
+                    let k = kept.as_ref().filter(|k| k.key == key)?;
+                    (k.element.clone(), Some(k.root))
+                }
+            };
+            let mut located = self.locate_in(&element, spans)?;
+            // Trechos cobertos por outra janela (um menu, outro app) saem.
+            if let Some(root) = root {
+                for rects in &mut located.rects {
+                    rects.retain(|r| self.shows(root, r.left + r.width / 2, r.top + r.height / 2));
+                }
             }
-            let by_pattern = text_pattern_locate(&element, spans);
+            Some(located)
+        }
+    }
+
+    fn kept_root(&self, key: FieldKey) -> Option<HWND> {
+        self.kept
+            .borrow()
+            .as_ref()
+            .filter(|k| k.key == key)
+            .map(|k| k.root)
+    }
+
+    unsafe fn locate_in(
+        &self,
+        element: &IUIAutomationElement,
+        spans: &[(usize, usize)],
+    ) -> Option<Located> {
+        unsafe {
+            let by_pattern = text_pattern_locate(element, spans);
             if by_pattern
                 .as_ref()
                 .is_some_and(|l| l.rects.iter().any(|r| !r.is_empty()))
@@ -126,6 +250,20 @@ impl Reader {
             let hwnd = element.CurrentNativeWindowHandle().ok()?;
             edit_locate(hwnd, spans).or(by_pattern)
         }
+    }
+}
+
+/// Texto do campo (TextPattern ou ValuePattern), só para comparar.
+unsafe fn element_text(element: &IUIAutomationElement) -> Option<String> {
+    unsafe {
+        if let Ok(tp) = element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+            && let Ok(range) = tp.DocumentRange()
+        {
+            let max = i32::try_from(crate::MAX_CHARS + 1).unwrap_or(i32::MAX);
+            return range.GetText(max).ok().map(|s| s.to_string());
+        }
+        let vp: IUIAutomationValuePattern = element.GetCurrentPatternAs(UIA_ValuePatternId).ok()?;
+        vp.CurrentValue().ok().map(|s| s.to_string())
     }
 }
 

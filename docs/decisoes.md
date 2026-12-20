@@ -49,7 +49,7 @@ Observações:
 
 ## Leitura do campo em foco (fase 8B)
 
-- Leitura por consulta (a cada 0,4 s, `GetFocusedElement`) em vez de eventos da UI Automation: é
+- Leitura por consulta (a cada 0,25 s, `GetFocusedElement`) em vez de eventos da UI Automation: é
   simples, não precisa de uma thread com fila de mensagens e só pergunta o campo em foco. Não há
   gancho de teclado.
 - O texto só é lido de controles editáveis: `Edit`, ou um controle com TextPattern cujo texto diz
@@ -81,6 +81,13 @@ Observações:
 - Uma leitura perdida (app lento, foco sumindo por um instante) não apaga as marcas: elas só saem
   depois de 4 leituras seguidas sem o campo ou sem as posições (cerca de 1 s). Sem isso, o
   sublinhado aparecia e sumia.
+- Tempo real: verifica depois de 0,5 s parado (antes 1,5 s; o valor antigo salvo é trocado). Entre
+  uma verificação e outra, as marcas andam com o texto: o trecho editado é achado pelo começo e pelo
+  fim iguais (alargado até a palavra inteira), e os erros que tocam nele saem. Assim nada pisca
+  enquanto o usuário escreve.
+- Foco fora do campo: o leitor guarda a referência ao último campo lido (nunca o texto) e continua
+  medindo as posições por ela. As marcas ficam enquanto o campo está na tela com o mesmo texto;
+  trechos cobertos por outra janela (`WindowFromPoint`) saem.
 - A janela em primeiro plano decide se o foco está no próprio Dicionário (pelo processo): o WebView2
   roda em outro processo (`msedgewebview2.exe`), e o elemento em foco sozinho não dizia isso. Com o
   foco no Dicionário (no balão, por exemplo) o sublinhado sai, mas os erros ficam guardados e voltam
