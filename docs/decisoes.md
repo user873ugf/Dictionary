@@ -49,7 +49,7 @@ Observações:
 
 ## Leitura do campo em foco (fase 8B)
 
-- Leitura por consulta (a cada 0,4 s, `GetFocusedElement`) em vez de eventos da UI Automation: é
+- Leitura por consulta (a cada 0,25 s, `GetFocusedElement`) em vez de eventos da UI Automation: é
   simples, não precisa de uma thread com fila de mensagens e só pergunta o campo em foco. Não há
   gancho de teclado.
 - O texto só é lido de controles editáveis: `Edit`, ou um controle com TextPattern cujo texto diz
@@ -67,6 +67,27 @@ Observações:
   digita continua com o foco, e o corretor continua lendo o mesmo campo. No Windows elas abrem com
   `WS_EX_NOACTIVATE` e `SW_SHOWNOACTIVATE`: um `show()` comum ativava a camada, o campo perdia o foco,
   a leitura seguinte não achava campo e o sublinhado sumia logo depois de aparecer.
+- Mostrar a janela direto pelo Windows não liga o conteúdo do WebView2: ele nasce desligado (janela
+  criada invisível) e o `hide()` do Tauri o desliga de novo. Sem `SetIsVisible(true)` no controlador,
+  a camada aparecia vazia, e o sublinhado não aparecia mesmo com as posições certas.
+- Campos Edit clássicos (o Bloco de Notas do Windows 10, muitos formulários) às vezes não dão as
+  posições pelo TextPattern. Nesse caso o app pergunta direto ao campo: `EM_POSFROMCHAR` para cada
+  caractere do erro, `EM_GETSEL` para o cursor e a altura do cursor (`GetGUIThreadInfo`) para a
+  linha. Só na classe "Edit": no RichEdit a mesma mensagem usa um ponteiro, que não atravessa
+  processos.
+- Nenhum corretor sublinha em todo app do Windows: o Grammarly mostra sempre um selo com o número de
+  sugestões ao lado do campo, e o LanguageTool só funciona numa lista de apps aprovados. Seguimos o
+  Grammarly: o selo aparece em todo campo lido, e o sublinhado é um extra onde o app dá as posições.
+- Uma leitura perdida (app lento, foco sumindo por um instante) não apaga as marcas: elas só saem
+  depois de 4 leituras seguidas sem o campo ou sem as posições (cerca de 1 s). Sem isso, o
+  sublinhado aparecia e sumia.
+- Tempo real: verifica depois de 0,5 s parado (antes 1,5 s; o valor antigo salvo é trocado). Entre
+  uma verificação e outra, as marcas andam com o texto: o trecho editado é achado pelo começo e pelo
+  fim iguais (alargado até a palavra inteira), e os erros que tocam nele saem. Assim nada pisca
+  enquanto o usuário escreve.
+- Foco fora do campo: o leitor guarda a referência ao último campo lido (nunca o texto) e continua
+  medindo as posições por ela. As marcas ficam enquanto o campo está na tela com o mesmo texto;
+  trechos cobertos por outra janela (`WindowFromPoint`) saem.
 - A janela em primeiro plano decide se o foco está no próprio Dicionário (pelo processo): o WebView2
   roda em outro processo (`msedgewebview2.exe`), e o elemento em foco sozinho não dizia isso. Com o
   foco no Dicionário (no balão, por exemplo) o sublinhado sai, mas os erros ficam guardados e voltam

@@ -5,6 +5,7 @@ import App from "./App.svelte";
 import Popup from "./Popup.svelte";
 import Balloon from "./Balloon.svelte";
 import Overlay from "./Overlay.svelte";
+import Badge from "./Badge.svelte";
 import "./app.css";
 
 const target = document.getElementById("app");
@@ -15,5 +16,13 @@ const label = isTauri() ? getCurrentWindow().label : "main";
 document.documentElement.dataset.window = label;
 
 const Component =
-  label === "popup" ? Popup : label === "overlay" ? Overlay : label === "balloon" ? Balloon : App;
+  label === "popup"
+    ? Popup
+    : label === "overlay"
+      ? Overlay
+      : label === "balloon"
+        ? Balloon
+        : label === "badge"
+          ? Badge
+          : App;
 export default mount(Component, { target });

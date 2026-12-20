@@ -9,7 +9,11 @@
 //!   do erro em que o usuário clicou (o cursor de texto parado dentro dele):
 //!   tipo, regra, correção e link para o verbete.
 //!
-//! As duas são criadas na primeira vez que o corretor tem algo a mostrar.
+//! - `badge`: selo pequeno no canto do campo com o número de erros. Aparece
+//!   mesmo nos apps que não dão a posição das palavras (sem sublinhado);
+//!   um clique abre o balão com a lista dos erros. Também não rouba o foco.
+//!
+//! As janelas são criadas na primeira vez que o corretor tem algo a mostrar.
 
 use focus_text::Rect;
 use serde::Serialize;
@@ -20,6 +24,8 @@ use tauri::{
 
 pub const OVERLAY: &str = "overlay";
 pub const BALLOON: &str = "balloon";
+pub const BADGE: &str = "badge";
+pub const BADGE_EVENT: &str = "badge-count";
 pub const MARKS_EVENT: &str = "overlay-marks";
 pub const BALLOON_EVENT: &str = "balloon-issue";
 
@@ -28,6 +34,11 @@ const BOTTOM_PAD: i32 = 6;
 /// Tamanho do balão em pixels lógicos.
 const BALLOON_W: f64 = 380.0;
 const BALLOON_H: f64 = 260.0;
+/// Tamanho do selo em pixels lógicos.
+const BADGE_W: f64 = 92.0;
+const BADGE_H: f64 = 28.0;
+/// Distância do selo à borda do campo, em pixels lógicos.
+const BADGE_MARGIN: f64 = 6.0;
 
 /// Último conteúdo mandado às duas janelas, para quando elas acabam de abrir
 /// e ainda não ouviam os eventos.
@@ -35,6 +46,17 @@ const BALLOON_H: f64 = 260.0;
 pub struct OverlayState {
     marks: std::sync::Mutex<Vec<Mark>>,
     balloon: std::sync::Mutex<Option<BalloonIssue>>,
+    /// Trecho (ou selo) ao lado do qual o balão abriu, para reposicioná-lo
+    /// quando ele muda de altura.
+    balloon_anchor: std::sync::Mutex<Option<Rect>>,
+    badge: std::sync::Mutex<Option<BadgeCount>>,
+}
+
+/// Conteúdo do selo: quantos erros e o tipo do primeiro (a cor).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BadgeCount {
+    pub count: usize,
+    pub category: grammar_core::Category,
 }
 
 /// Um trecho sublinhado, com os retângulos relativos à janela do sublinhado.
@@ -136,6 +158,7 @@ fn window<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<WebviewWindow<R
         return Some(w);
     }
     let overlay = label == OVERLAY;
+    let transparent = overlay || label == BADGE;
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .title("Dicionário")
         .decorations(false)
@@ -145,8 +168,8 @@ fn window<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<WebviewWindow<R
         .focused(false)
         .focusable(false)
         .visible(false)
-        .shadow(!overlay)
-        .transparent(overlay)
+        .shadow(!transparent)
+        .transparent(transparent)
         .inner_size(BALLOON_W, BALLOON_H);
     match builder.build() {
         Ok(w) => {
@@ -196,14 +219,32 @@ pub struct MarksPayload {
 /// Mostra a janela sem tirar o foco do app em que o usuário digita. Sem
 /// isso, o Windows ativa a janela nova, o campo perde o foco e o
 /// sublinhado some logo em seguida.
+///
+/// A janela é mostrada direto pelo Windows (sem o `show()` do Tauri, que
+/// ativa a janela), então o conteúdo do WebView2 também precisa ser ligado
+/// aqui: o `hide()` do Tauri o desliga, e sem isso a janela aparece vazia.
 fn show_quietly<R: Runtime>(w: &WebviewWindow<R>) {
     #[cfg(windows)]
-    if let Ok(hwnd) = w.hwnd()
-        && focus_text::show_without_focus(hwnd.0 as isize)
-    {
-        return;
+    if let Ok(hwnd) = w.hwnd() {
+        let _ = w.with_webview(|webview| unsafe {
+            let _ = webview.controller().SetIsVisible(true);
+        });
+        if focus_text::show_without_focus(hwnd.0 as isize) {
+            return;
+        }
     }
     let _ = w.show();
+}
+
+/// Esconde uma janela mostrada por [`show_quietly`]: pelo Windows (o
+/// `hide()` do Tauri não sabe que ela está aberta) e pelo Tauri, que desliga
+/// o conteúdo do WebView2.
+fn hide_quietly<R: Runtime>(w: &WebviewWindow<R>) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = w.hwnd() {
+        focus_text::hide_window(hwnd.0 as isize);
+    }
+    let _ = w.hide();
 }
 
 pub fn hide_marks<R: Runtime>(app: &AppHandle<R>) {
@@ -218,44 +259,122 @@ pub fn hide_marks<R: Runtime>(app: &AppHandle<R>) {
                 styles: crate::monitor::underline_styles(app),
             },
         );
-        let _ = w.hide();
+        hide_quietly(&w);
     }
 }
 
-/// Erro mostrado no balão (sem a frase).
+/// Erros mostrados no balão (sem a frase): todos os do campo, abertos no
+/// erro `index` (as setas do balão passam para os outros).
 #[derive(Debug, Clone, Serialize)]
 pub struct BalloonIssue {
-    pub issue: grammar_core::Issue,
+    pub issues: Vec<grammar_core::Issue>,
+    pub index: usize,
 }
 
-/// Abre o balão perto do trecho `word` (pixels físicos).
-pub fn show_balloon<R: Runtime>(app: &AppHandle<R>, issue: &grammar_core::Issue, word: Rect) {
-    let Some(w) = window(app, BALLOON) else {
-        return;
-    };
-    let center = (word.left + word.width / 2, word.top + word.height / 2);
-    let monitor = app
-        .monitor_from_point(center.0 as f64, center.1 as f64)
+/// Monitor do ponto (ou o principal): escala e área útil em pixels físicos.
+fn monitor_at<R: Runtime>(app: &AppHandle<R>, x: i32, y: i32) -> Option<(f64, Rect)> {
+    let m = app
+        .monitor_from_point(x as f64, y as f64)
         .ok()
         .flatten()
-        .or_else(|| app.primary_monitor().ok().flatten());
-    if let Some(m) = monitor {
-        let scale = m.scale_factor();
-        let size = ((BALLOON_W * scale) as i32, (BALLOON_H * scale) as i32);
-        let area = m.work_area();
-        let work = Rect {
+        .or_else(|| app.primary_monitor().ok().flatten())?;
+    let area = m.work_area();
+    Some((
+        m.scale_factor(),
+        Rect {
             left: area.position.x,
             top: area.position.y,
             width: area.size.width as i32,
             height: area.size.height as i32,
-        };
+        },
+    ))
+}
+
+/// Canto do selo: dentro do campo, embaixo à direita; num campo baixo
+/// demais (uma linha só), logo à direita dele. Sempre dentro da tela.
+pub fn badge_position(field: Rect, size: (i32, i32), margin: i32, work: Rect) -> (i32, i32) {
+    let (w, h) = size;
+    let (mut x, mut y) = if field.height >= h * 2 {
+        (
+            field.left + field.width - w - margin,
+            field.top + field.height - h - margin,
+        )
+    } else {
+        (
+            field.left + field.width + margin,
+            field.top + (field.height - h) / 2,
+        )
+    };
+    x = x.clamp(work.left, (work.left + work.width - w).max(work.left));
+    y = y.clamp(work.top, (work.top + work.height - h).max(work.top));
+    (x, y)
+}
+
+/// Mostra o selo com o número de erros no canto do campo. Devolve onde ele
+/// ficou (pixels físicos), para o balão abrir ao lado.
+pub fn show_badge<R: Runtime>(app: &AppHandle<R>, field: Rect, count: BadgeCount) -> Option<Rect> {
+    if field.width <= 0 || field.height <= 0 {
+        return None;
+    }
+    let w = window(app, BADGE)?;
+    let (scale, work) = monitor_at(app, field.left + field.width / 2, field.top)?;
+    let size = ((BADGE_W * scale) as i32, (BADGE_H * scale) as i32);
+    let (x, y) = badge_position(field, size, (BADGE_MARGIN * scale) as i32, work);
+    let _ = w.set_size(PhysicalSize::new(size.0 as u32, size.1 as u32));
+    let _ = w.set_position(PhysicalPosition::new(x, y));
+    if let Some(st) = app.try_state::<OverlayState>() {
+        *st.badge.lock().unwrap() = Some(count.clone());
+    }
+    let _ = app.emit_to(BADGE, BADGE_EVENT, count);
+    if !w.is_visible().unwrap_or(false) {
+        show_quietly(&w);
+    }
+    Some(Rect {
+        left: x,
+        top: y,
+        width: size.0,
+        height: size.1,
+    })
+}
+
+pub fn hide_badge<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(w) = app.get_webview_window(BADGE)
+        && w.is_visible().unwrap_or(false)
+    {
+        hide_quietly(&w);
+    }
+}
+
+/// Abre o balão perto do trecho `word` (pixels físicos), no erro `index`.
+pub fn show_balloon<R: Runtime>(
+    app: &AppHandle<R>,
+    issues: &[grammar_core::Issue],
+    index: usize,
+    word: Rect,
+) {
+    let Some(w) = window(app, BALLOON) else {
+        return;
+    };
+    let center = (word.left + word.width / 2, word.top + word.height / 2);
+    if let Some((scale, work)) = monitor_at(app, center.0, center.1) {
+        let size = ((BALLOON_W * scale) as i32, (BALLOON_H * scale) as i32);
         let (x, y) = balloon_position(word, size, work);
         let _ = w.set_size(PhysicalSize::new(size.0 as u32, size.1 as u32));
         let _ = w.set_position(PhysicalPosition::new(x, y));
     }
-    let mut issue = issue.clone();
-    issue.sentence.clear();
-    let payload = BalloonIssue { issue };
+    if let Some(st) = app.try_state::<OverlayState>() {
+        *st.balloon_anchor.lock().unwrap() = Some(word);
+    }
+    let issues: Vec<_> = issues
+        .iter()
+        .map(|i| {
+            let mut i = i.clone();
+            i.sentence.clear();
+            i
+        })
+        .collect();
+    let index = index.min(issues.len().saturating_sub(1));
+    let payload = BalloonIssue { issues, index };
     if let Some(st) = app.try_state::<OverlayState>() {
         *st.balloon.lock().unwrap() = Some(payload.clone());
     }
@@ -267,13 +386,14 @@ pub fn hide_balloon<R: Runtime>(app: &AppHandle<R>) {
     if let Some(w) = app.get_webview_window(BALLOON)
         && w.is_visible().unwrap_or(false)
     {
-        let _ = w.hide();
+        hide_quietly(&w);
     }
 }
 
 pub fn hide_all<R: Runtime>(app: &AppHandle<R>) {
     hide_marks(app);
     hide_balloon(app);
+    hide_badge(app);
 }
 
 /// Sublinhado atual (a janela pede ao abrir).
@@ -289,6 +409,47 @@ pub fn overlay_marks(app: AppHandle) -> MarksPayload {
 #[tauri::command]
 pub fn balloon_issue(app: AppHandle) -> Option<BalloonIssue> {
     app.state::<OverlayState>().balloon.lock().unwrap().clone()
+}
+
+/// Altura do balão em pixels lógicos: a do conteúdo, entre estes limites.
+const BALLOON_MIN_H: f64 = 120.0;
+const BALLOON_MAX_H: f64 = 640.0;
+
+/// O balão mediu o conteúdo: ajusta a altura para mostrar tudo sem rolar
+/// (até um limite) e reposiciona ao lado do trecho.
+#[tauri::command]
+pub fn balloon_fit(app: AppHandle, height: f64) {
+    let Some(w) = app.get_webview_window(BALLOON) else {
+        return;
+    };
+    let Some(word) = *app.state::<OverlayState>().balloon_anchor.lock().unwrap() else {
+        return;
+    };
+    let height = if height.is_finite() {
+        height.clamp(BALLOON_MIN_H, BALLOON_MAX_H)
+    } else {
+        BALLOON_H
+    };
+    let center = (word.left + word.width / 2, word.top + word.height / 2);
+    let Some((scale, work)) = monitor_at(&app, center.0, center.1) else {
+        return;
+    };
+    let size = ((BALLOON_W * scale) as i32, (height * scale).ceil() as i32);
+    let (x, y) = balloon_position(word, size, work);
+    let _ = w.set_size(PhysicalSize::new(size.0 as u32, size.1 as u32));
+    let _ = w.set_position(PhysicalPosition::new(x, y));
+}
+
+/// Número de erros do selo (a janela pede ao abrir).
+#[tauri::command]
+pub fn badge_count(app: AppHandle) -> Option<BadgeCount> {
+    app.state::<OverlayState>().badge.lock().unwrap().clone()
+}
+
+/// Clique no selo: abre o balão com a lista dos erros.
+#[tauri::command]
+pub fn badge_open(app: AppHandle) {
+    crate::monitor::badge_clicked(&app);
 }
 
 /// Fecha o balão (botão "Fechar" ou depois de uma ação nele).
@@ -363,6 +524,26 @@ mod tests {
         assert_eq!(
             balloon_position(r(1800, 100, 40, 20), (380, 260), work),
             (1540, 124)
+        );
+    }
+
+    #[test]
+    fn badge_sits_inside_tall_fields_and_beside_short_ones() {
+        let work = r(0, 0, 1920, 1040);
+        // Campo alto: dentro, embaixo à direita.
+        assert_eq!(
+            badge_position(r(100, 100, 600, 400), (90, 28), 6, work),
+            (604, 466)
+        );
+        // Campo de uma linha: à direita, centrado na altura.
+        assert_eq!(
+            badge_position(r(100, 100, 300, 30), (90, 28), 6, work),
+            (406, 101)
+        );
+        // Encostado na borda da tela: fica dentro.
+        assert_eq!(
+            badge_position(r(1800, 100, 300, 30), (90, 28), 6, work).0,
+            1830
         );
     }
 }

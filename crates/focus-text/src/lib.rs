@@ -189,8 +189,9 @@ pub struct Located {
 
 impl Reader {
     /// Retângulos dos trechos `spans` (início e tamanho em UTF-16) e posição
-    /// do cursor, se o campo em foco ainda é `key`. `None` se o foco mudou
-    /// ou o app não dá as posições (campos só com ValuePattern).
+    /// do cursor no campo `key`: o em foco ou, se o foco saiu, o último lido.
+    /// Trechos cobertos por outra janela ficam de fora. `None` se o campo
+    /// sumiu ou o app não dá as posições (campos só com ValuePattern).
     pub fn locate(&self, key: FieldKey, spans: &[(usize, usize)]) -> Option<Located> {
         #[cfg(windows)]
         {
@@ -204,6 +205,23 @@ impl Reader {
     }
 }
 
+impl Reader {
+    /// O último campo lido, depois que o foco saiu dele (o usuário clicou
+    /// fora): hash do texto atual e retângulo na tela. `None` se ele sumiu,
+    /// a janela foi minimizada, está coberta ou é outro campo.
+    pub fn kept(&self, key: FieldKey) -> Option<(u64, Rect)> {
+        #[cfg(windows)]
+        {
+            self.inner.kept(key)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = key;
+            None
+        }
+    }
+}
+
 /// Mostra uma janela do app (o sublinhado, o balão) sem tirar o foco do
 /// campo em que o usuário digita. `hwnd` é o identificador da janela no
 /// Windows; nos outros sistemas não faz nada (devolve `false`).
@@ -211,6 +229,21 @@ pub fn show_without_focus(hwnd: isize) -> bool {
     #[cfg(windows)]
     {
         windows::show_without_focus(hwnd);
+        true
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = hwnd;
+        false
+    }
+}
+
+/// Esconde uma janela mostrada com [`show_without_focus`]. Nos outros
+/// sistemas não faz nada (devolve `false`).
+pub fn hide_window(hwnd: isize) -> bool {
+    #[cfg(windows)]
+    {
+        windows::hide_window(hwnd);
         true
     }
     #[cfg(not(windows))]
@@ -234,6 +267,62 @@ pub fn rects_from_doubles(values: &[f64]) -> Vec<Rect> {
         })
         .filter(|r| r.width > 0 && r.height > 0)
         .collect()
+}
+
+/// Retângulos de um trecho a partir da posição (canto de cima, à esquerda)
+/// de cada caractere, como o `EM_POSFROMCHAR` de um campo Edit do Windows
+/// devolve. `chars[i]` é a posição do caractere `i` do trecho (`None` se está
+/// fora da vista); `after` a do caractere logo depois do trecho. Um retângulo
+/// por linha, com a altura `line_height`.
+pub fn rects_from_char_positions(
+    chars: &[Option<(i32, i32)>],
+    after: Option<(i32, i32)>,
+    line_height: i32,
+) -> Vec<Rect> {
+    let line_height = line_height.max(1);
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let Some((x0, y)) = chars[i] else {
+            i += 1;
+            continue;
+        };
+        // Caracteres seguidos na mesma linha.
+        let mut xs = vec![x0];
+        let mut j = i + 1;
+        while j < chars.len() {
+            match chars[j] {
+                Some((x, yy)) if yy == y && x > *xs.last().unwrap() => xs.push(x),
+                _ => break,
+            }
+            j += 1;
+        }
+        let next_x = if j == chars.len() {
+            after
+                .filter(|&(x, yy)| yy == y && x > *xs.last().unwrap())
+                .map(|(x, _)| x)
+        } else {
+            None
+        };
+        let right = next_x.unwrap_or_else(|| {
+            // Largura do último caractere: a média dos outros, ou meia linha.
+            let last = *xs.last().unwrap();
+            let avg = if xs.len() > 1 {
+                (last - xs[0]) / (xs.len() as i32 - 1)
+            } else {
+                line_height / 2
+            };
+            last + avg.max(1)
+        });
+        out.push(Rect {
+            left: x0,
+            top: y,
+            width: right - x0,
+            height: line_height,
+        });
+        i = j;
+    }
+    out
 }
 
 /// Índice do trecho (início e tamanho) em que o cursor está, incluindo as
@@ -510,5 +599,52 @@ mod tests {
     fn hash_changes_with_the_text() {
         assert_eq!(text_hash("oi"), text_hash("oi"));
         assert_ne!(text_hash("oi"), text_hash("oi!"));
+    }
+
+    #[test]
+    fn char_positions_make_one_rect_per_line() {
+        // "abc" numa linha, com o caractere seguinte em x=40.
+        let r = rects_from_char_positions(
+            &[Some((10, 5)), Some((20, 5)), Some((30, 5))],
+            Some((40, 5)),
+            18,
+        );
+        assert_eq!(
+            r,
+            vec![Rect {
+                left: 10,
+                top: 5,
+                width: 30,
+                height: 18
+            }]
+        );
+        // Sem o seguinte (fim do texto): a largura média.
+        let r = rects_from_char_positions(&[Some((10, 5)), Some((20, 5))], None, 18);
+        assert_eq!(r[0].width, 20);
+        // Quebra de linha no meio e caractere fora da vista.
+        let r = rects_from_char_positions(
+            &[
+                Some((50, 5)),
+                Some((60, 5)),
+                None,
+                Some((0, 23)),
+                Some((10, 23)),
+            ],
+            Some((20, 23)),
+            18,
+        );
+        assert_eq!(r.len(), 2);
+        assert_eq!(
+            r[1],
+            Rect {
+                left: 0,
+                top: 23,
+                width: 20,
+                height: 18
+            }
+        );
+        // Um caractere só, sem o seguinte: meia linha.
+        let r = rects_from_char_positions(&[Some((0, 0))], None, 20);
+        assert_eq!(r[0].width, 10);
     }
 }

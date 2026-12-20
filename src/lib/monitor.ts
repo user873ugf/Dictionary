@@ -112,3 +112,9 @@ export function countLanguages(
   for (const l of languages) counts.set(l, (counts.get(l) ?? 0) + 1);
   return counts;
 }
+
+/** Texto do selo: "1 erro", "3 erros", "99+ erros". */
+export function badgeLabel(count: number): string {
+  if (count === 1) return "1 erro";
+  return `${count > 99 ? "99+" : count} erros`;
+}

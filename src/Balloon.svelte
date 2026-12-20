@@ -2,6 +2,7 @@
   // Balão do corretor no PC inteiro: explica o erro em que o usuário clicou.
   // Não corrige nada no app; dá a correção para copiar, o link para o verbete
   // e as ações do dicionário pessoal.
+  import { tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { openSearch } from "./lib/api";
@@ -13,17 +14,33 @@
     type GrammarIssue,
   } from "./lib/grammar";
 
-  let issue = $state<GrammarIssue | null>(null);
-  let copied = $state<string | null>(null);
+  interface Payload {
+    issues: GrammarIssue[];
+    index: number;
+  }
 
-  void listen<{ issue: GrammarIssue }>("balloon-issue", (e) => {
-    issue = e.payload.issue;
+  let issues = $state<GrammarIssue[]>([]);
+  let index = $state(0);
+  let copied = $state<string | null>(null);
+  const issue = $derived<GrammarIssue | null>(issues[index] ?? null);
+
+  function show(p: Payload) {
+    issues = p.issues;
+    index = Math.min(p.index, Math.max(0, p.issues.length - 1));
     copied = null;
-  });
+  }
+
+  void listen<Payload>("balloon-issue", (e) => show(e.payload));
   // A janela pode abrir depois do primeiro aviso: pede o erro atual.
-  void invoke<{ issue: GrammarIssue } | null>("balloon_issue").then((b) => {
-    if (b && !issue) issue = b.issue;
+  void invoke<Payload | null>("balloon_issue").then((b) => {
+    if (b && issues.length === 0) show(b);
   });
+
+  function step(delta: number) {
+    if (issues.length === 0) return;
+    index = (index + delta + issues.length) % issues.length;
+    copied = null;
+  }
 
   const cat = $derived(issue ? categoryInfo(issue.category) : null);
   /** Palavra a abrir no dicionário: a sugestão, numa palavra só; senão o trecho. */
@@ -32,6 +49,20 @@
     const fix = issue.replacements[0];
     if (issue.category === "spelling" && fix && !fix.includes(" ")) return fix;
     return issue.error.trim();
+  });
+
+  // O balão abre com a altura do conteúdo, sem precisar rolar.
+  let article = $state<HTMLElement | null>(null);
+  $effect(() => {
+    void issue;
+    void copied;
+    void tick().then(() => {
+      // A altura do texto mais a borda colorida de cima.
+      if (article)
+        void invoke("balloon_fit", {
+          height: article.scrollHeight + article.offsetHeight - article.clientHeight,
+        });
+    });
   });
 
   function close() {
@@ -62,10 +93,17 @@
 </script>
 
 {#if issue && cat}
-  <article style:--c={cat.color}>
+  <article bind:this={article} style:--c={cat.color}>
     <header>
       <span class="tag">{cat.label}</span>
       <span class="lang">{languageLabel(issue.language)}</span>
+      {#if issues.length > 1}
+        <span class="nav">
+          <button type="button" aria-label="Erro anterior" onclick={() => step(-1)}>‹</button>
+          {index + 1} de {issues.length}
+          <button type="button" aria-label="Próximo erro" onclick={() => step(1)}>›</button>
+        </span>
+      {/if}
       <button type="button" class="x" aria-label="Fechar" onclick={close}>✕</button>
     </header>
     <p class="title">{issue.short_message || cat.hint}</p>
@@ -99,7 +137,7 @@
 
 <style>
   article {
-    height: 100vh;
+    max-height: 100vh;
     overflow: auto;
     padding: 0.7rem 0.9rem;
     border-top: 4px solid var(--c);
@@ -118,6 +156,22 @@
     font-size: 0.8rem;
     opacity: 0.7;
     flex: 1;
+  }
+  .nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.8rem;
+    opacity: 0.85;
+  }
+  .nav button {
+    background: none;
+    border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+    border-radius: 4px;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    padding: 0 0.4rem;
   }
   .x {
     background: none;
