@@ -60,9 +60,8 @@ Tauri 2 e Svelte 5 + TypeScript.
   começa com os cabeçalhos do Anki 2.1.54+ (`#separator`, `#html`, `#deck`, `#columns`,
   `#tags column`): no Anki, **Arquivo › Importar**, escolha o tipo de nota (Básico usa Frente e
   Verso; as outras colunas podem ser ligadas a campos ou ignoradas). Desligado, sai um CSV comum para
-  outros apps. **Guardar baralho** salva os cartões dentro do app (`decks.sqlite`, que limpar o
-  histórico não apaga); na aba **Baralhos** do Histórico dá para editar, tirar cartões, renomear e
-  salvar cada baralho como CSV.
+  outros apps. Os cartões não ficam guardados no app: os flashcards são feitos no Anki (ou em outro
+  app) a partir do CSV.
 - Fechar a janela só a esconde; o app continua na bandeja. Para sair, use o
   menu do ícone da bandeja.
 - No Windows a seleção é lida por UI Automation; se o programa não expuser a
@@ -84,7 +83,7 @@ crates/
   selection/            # captura do texto selecionado por sistema
   doc-text/             # texto de arquivos .txt, .docx e .pdf para a aba Traduzir
   history-core/         # histórico unificado (SQLite) e estatísticas
-  flashcards-core/      # flashcards do histórico, CSV para o Anki e baralhos (SQLite)
+  flashcards-core/      # flashcards do histórico e CSV para o Anki
   mcp-core/             # servidor MCP: protocolo, ferramentas e ponte stdio → app
   grammar-core/         # corretor: LanguageTool local, verificação frase por frase
   lang-detect/          # idioma de cada frase (Lingua, offline) para o corretor
@@ -384,13 +383,14 @@ O app tem um servidor [MCP](https://modelcontextprotocol.io/) local. Com ele lig
 Desktop (e o Claude Code, o ChatGPT desktop, o Gemini CLI e outros clientes MCP) enxerga as
 funções do dicionário como ferramentas. Dá para pedir, por exemplo: "pega os 30 erros que mais
 cometi este mês e cria flashcards com a regra e um exemplo". O assistente lê os erros, escreve os
-cartões, cria o baralho no app e exporta o CSV para o Anki.
+cartões e grava o CSV para importar no Anki. Nada de flashcards fica guardado no app.
 
 **Ferramentas.** Leitura: `estado_do_app`, `buscar_historico`, `estatisticas`,
 `erros_do_corretor`, `listar_favoritos`, `consultar_verbete`, `traduzir_palavra`,
-`conjugar_verbo`, `traduzir_texto`, `corrigir_texto`, `gerar_cartoes` (prévia, não salva),
-`listar_baralhos` e `ver_baralho`. Escrita: `salvar_favorito`, `criar_baralho`,
-`adicionar_cartoes` e `exportar_baralho_csv` (grava na pasta Downloads). As consultas feitas pelo
+`conjugar_verbo`, `traduzir_texto`, `corrigir_texto` e `gerar_cartoes` (prévia, não salva).
+Escrita: `salvar_favorito` e `exportar_csv` (grava na pasta Downloads o CSV dos cartões do
+histórico, com os mesmos filtros de `gerar_cartoes`, ou dos cartões que o assistente escreveu). As
+consultas feitas pelo
 assistente não entram no histórico nem nas Estatísticas.
 
 **Permissão.** Em **Configurações › Claude e assistentes (MCP)**: *Desligado* (padrão), *Somente

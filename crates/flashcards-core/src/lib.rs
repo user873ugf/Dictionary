@@ -5,13 +5,13 @@
 //!   cartões, com o verso vindo do dicionário ([`WordSource`]).
 //! - [`to_csv`]: o CSV pronto para importar no Anki (ou em outro app de
 //!   flashcards): frente, verso, exemplo, classe gramatical e etiquetas.
-//! - [`Decks`]: baralhos guardados dentro do app, num SQLite próprio
-//!   (`decks.sqlite`), que limpar o histórico não apaga.
+//!
+//! Os cartões não ficam guardados no app: a ideia é levar o CSV para o Anki
+//! (ou outro app de flashcards).
 //!
 //! Sem Tauri: a interface e o servidor MCP chamam as mesmas funções.
 
 mod csv;
-mod decks;
 mod words;
 
 use std::collections::HashSet;
@@ -20,7 +20,6 @@ use history_core::{ExportFilter, ExportItem, Kind, Store};
 use serde::{Deserialize, Serialize};
 
 pub use csv::{CsvOptions, to_csv};
-pub use decks::{DeckSummary, Decks, SavedCard};
 pub use words::{
     DictWords, NoWords, WordDetails, WordSource, from_bilingual, from_lookup, pos_label,
 };
@@ -28,14 +27,6 @@ pub use words::{
 #[derive(Debug)]
 pub enum Error {
     History(history_core::Error),
-    Sqlite(rusqlite::Error),
-    Io(std::io::Error),
-    /// Baralho com esse id não existe.
-    NoDeck(i64),
-    /// Já existe um baralho com esse nome.
-    DuplicateName(String),
-    /// Nome vazio.
-    EmptyName,
 }
 
 impl std::error::Error for Error {}
@@ -44,11 +35,6 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::History(e) => write!(f, "{e}"),
-            Error::Sqlite(e) => write!(f, "baralhos (SQLite): {e}"),
-            Error::Io(e) => write!(f, "baralhos: {e}"),
-            Error::NoDeck(id) => write!(f, "o baralho {id} não existe"),
-            Error::DuplicateName(n) => write!(f, "já existe um baralho chamado \"{n}\""),
-            Error::EmptyName => write!(f, "o baralho precisa de um nome"),
         }
     }
 }
@@ -56,18 +42,6 @@ impl std::fmt::Display for Error {
 impl From<history_core::Error> for Error {
     fn from(e: history_core::Error) -> Self {
         Error::History(e)
-    }
-}
-
-impl From<rusqlite::Error> for Error {
-    fn from(e: rusqlite::Error) -> Self {
-        Error::Sqlite(e)
-    }
-}
-
-impl From<std::io::Error> for Error {
-    fn from(e: std::io::Error) -> Self {
-        Error::Io(e)
     }
 }
 
@@ -161,7 +135,7 @@ impl Card {
         }
     }
 
-    /// Chave para não repetir o cartão num baralho: a frente normalizada
+    /// Chave para não repetir o cartão no CSV: a frente normalizada
     /// (erros diferentes no mesmo texto são cartões diferentes).
     pub fn key(&self) -> String {
         let front = history_core::key(&self.front);

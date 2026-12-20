@@ -12,7 +12,7 @@ mod flashcards;
 mod grammar;
 mod library;
 mod mcp;
-mod mcp_decks;
+mod mcp_flashcards;
 mod monitor;
 mod overlay;
 mod popup;
@@ -262,8 +262,7 @@ pub fn run() {
             let path = app.path().app_config_dir()?.join(settings::FILE_NAME);
             let loaded = Settings::load(&path);
             let data_dir = app.path().app_data_dir()?;
-            app.manage(library::LibraryState::open(data_dir.clone()));
-            app.manage(flashcards::FlashcardsState::open(&data_dir));
+            app.manage(library::LibraryState::open(data_dir));
             app.manage(SettingsState {
                 path,
                 current: Mutex::new(loaded.clone()),
@@ -342,15 +341,6 @@ pub fn run() {
             library::set_favorite,
             flashcards::flashcards_preview,
             flashcards::flashcards_save_csv,
-            flashcards::decks_list,
-            flashcards::deck_create,
-            flashcards::deck_add_cards,
-            flashcards::deck_cards,
-            flashcards::deck_rename,
-            flashcards::deck_delete,
-            flashcards::deck_update_card,
-            flashcards::deck_remove_card,
-            flashcards::deck_save_csv,
             audio::pronunciation_audio,
             grammar::grammar_check,
             grammar::grammar_status,

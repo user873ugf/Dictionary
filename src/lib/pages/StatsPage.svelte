@@ -15,11 +15,9 @@
 
   interface Props {
     onopen: (text: string) => void;
-    /** Abre a aba Baralhos. */
-    ondecks?: () => void;
   }
 
-  let { onopen, ondecks }: Props = $props();
+  let { onopen }: Props = $props();
   let exporting = $state(false);
 
   const PERIODS: { days: number | null; label: string }[] = [
@@ -84,7 +82,7 @@
     type="button"
     class="export"
     aria-expanded={exporting}
-    title="Exportar palavras, traduções, favoritos e erros como flashcards (CSV para o Anki) ou guardar como baralho"
+    title="Exportar palavras, traduções, favoritos e erros como flashcards (CSV para o Anki ou outro app)"
     onclick={() => (exporting = !exporting)}>Exportar</button
   >
 </div>
@@ -94,7 +92,6 @@
     since={periodStart(days)}
     periodLabel={PERIODS.find((p) => p.days === days)?.label ?? ""}
     onclose={() => (exporting = false)}
-    {ondecks}
   />
 {/if}
 

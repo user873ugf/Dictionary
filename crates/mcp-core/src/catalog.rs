@@ -206,8 +206,8 @@ pub fn tools() -> Vec<Tool> {
             title: "Gerar cartões do histórico",
             description: "Monta cartões de flashcard a partir do histórico, como o botão Exportar das Estatísticas: \
                 palavras buscadas (lookups), traduções (translations), favoritos (favorites) e erros do corretor (errors). \
-                Só mostra os cartões, sem salvar. Use para revisar antes de criar um baralho, \
-                ou escreva os seus próprios cartões em criar_baralho.",
+                Só mostra os cartões, sem salvar. Use para revisar antes de exportar_csv, \
+                ou escreva os seus próprios cartões e passe em exportar_csv.",
             input_schema: schema(
                 json!({
                     "fontes": {"type": "array", "items": {"type": "string", "enum": ["lookups", "translations", "favorites", "errors"]}, "description": "Padrão: todas."},
@@ -216,23 +216,6 @@ pub fn tools() -> Vec<Tool> {
                     "limite": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100}
                 }),
                 &[],
-            ),
-            read_only: true,
-        },
-        Tool {
-            name: "listar_baralhos",
-            title: "Baralhos",
-            description: "Os baralhos de flashcards salvos no app, com o id e quantos cartões cada um tem.",
-            input_schema: schema(json!({}), &[]),
-            read_only: true,
-        },
-        Tool {
-            name: "ver_baralho",
-            title: "Ver baralho",
-            description: "Os cartões de um baralho salvo no app.",
-            input_schema: schema(
-                json!({"baralho_id": {"type": "integer", "description": "Id de listar_baralhos."}}),
-                &["baralho_id"],
             ),
             read_only: true,
         },
@@ -250,38 +233,24 @@ pub fn tools() -> Vec<Tool> {
             read_only: false,
         },
         Tool {
-            name: "criar_baralho",
-            title: "Criar baralho",
-            description: "Cria um baralho de flashcards no app com os cartões dados (escritos por você ou vindos de \
-                gerar_cartoes). O baralho aparece nas Estatísticas do app e pode ser exportado para o Anki.",
+            name: "exportar_csv",
+            title: "Exportar flashcards (CSV)",
+            description: "Grava um CSV de flashcards pronto para importar no Anki (Arquivo > Importar) ou em outro \
+                app, na pasta Downloads do usuário, e devolve o caminho do arquivo. Sem `cartoes`, monta os cartões \
+                do histórico com os mesmos filtros de gerar_cartoes; com `cartoes`, grava os cartões dados \
+                (escritos por você). Nada fica guardado no app.",
             input_schema: schema(
                 json!({
-                    "nome": {"type": "string"},
-                    "cartoes": {"type": "array", "items": card_schema(), "minItems": 1, "maxItems": 1000}
+                    "nome": {"type": "string", "description": "Nome do arquivo e do baralho de destino no Anki (`::` cria sub-baralhos). Padrão: \"flashcards\"."},
+                    "cartoes": {"type": "array", "items": card_schema(), "minItems": 1, "maxItems": 1000, "description": "Cartões prontos. Se vier, os filtros abaixo são ignorados."},
+                    "fontes": {"type": "array", "items": {"type": "string", "enum": ["lookups", "translations", "favorites", "errors"]}, "description": "Padrão: todas."},
+                    "desde_dias": {"type": "integer", "minimum": 1, "description": SINCE_DAYS},
+                    "minimo_de_vezes": {"type": "integer", "minimum": 1, "default": 1, "description": "Só o que apareceu pelo menos N vezes."},
+                    "limite": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100},
+                    "cabecalho_anki": {"type": "boolean", "default": true, "description": "Começa o arquivo com os cabeçalhos do Anki 2.1.54+. Desligue para outros apps."}
                 }),
-                &["nome", "cartoes"],
+                &[],
             ),
-            read_only: false,
-        },
-        Tool {
-            name: "adicionar_cartoes",
-            title: "Adicionar cartões",
-            description: "Acrescenta cartões a um baralho que já existe.",
-            input_schema: schema(
-                json!({
-                    "baralho_id": {"type": "integer"},
-                    "cartoes": {"type": "array", "items": card_schema(), "minItems": 1, "maxItems": 1000}
-                }),
-                &["baralho_id", "cartoes"],
-            ),
-            read_only: false,
-        },
-        Tool {
-            name: "exportar_baralho_csv",
-            title: "Exportar baralho para o Anki",
-            description: "Grava um baralho como CSV pronto para importar no Anki (Arquivo > Importar) na pasta \
-                Downloads do usuário e devolve o caminho do arquivo.",
-            input_schema: schema(json!({"baralho_id": {"type": "integer"}}), &["baralho_id"]),
             read_only: false,
         },
     ]
@@ -331,14 +300,6 @@ mod tests {
             .filter(|t| !t.read_only)
             .map(|t| t.name)
             .collect();
-        assert_eq!(
-            writes,
-            [
-                "salvar_favorito",
-                "criar_baralho",
-                "adicionar_cartoes",
-                "exportar_baralho_csv"
-            ]
-        );
+        assert_eq!(writes, ["salvar_favorito", "exportar_csv"]);
     }
 }

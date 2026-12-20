@@ -110,10 +110,11 @@ impl<H: Handler> Server<H> {
 
 const INSTRUCTIONS: &str = "Servidor do app Dicionário (dicionário e tradutor offline inglês/português, \
 com corretor de texto). Dá acesso ao histórico de buscas, traduções e erros do corretor do usuário, \
-às estatísticas, aos favoritos e aos baralhos de flashcards, e às funções de consulta, tradução e correção. \
+às estatísticas e aos favoritos, e às funções de consulta, tradução e correção. \
 As consultas feitas por aqui não entram no histórico do usuário. \
-Para criar flashcards dos erros, leia erros_do_corretor, escreva os cartões e use criar_baralho; \
-depois exportar_baralho_csv gera o arquivo para o Anki. \
+Os flashcards não ficam no app: gerar_cartoes mostra os cartões do histórico e exportar_csv grava o CSV \
+para o Anki ou outro app (com os filtros do histórico, ou com cartões escritos por você, por exemplo a partir \
+de erros_do_corretor). \
 Se uma ferramenta de escrita não aparecer, o MCP está em somente leitura nas Configurações do app.";
 
 /// Uma conexão (um processo do cliente).
@@ -486,7 +487,7 @@ mod tests {
         );
         let names = tool_names(&r);
         assert!(names.contains(&"consultar_verbete".to_string()));
-        assert!(!names.contains(&"criar_baralho".to_string()));
+        assert!(!names.contains(&"exportar_csv".to_string()));
         assert_eq!(r["result"]["tools"][0]["annotations"]["readOnlyHint"], true);
 
         let r = ask(
@@ -533,7 +534,7 @@ mod tests {
             &mut s,
             json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta": meta}}),
         );
-        assert!(tool_names(&r).contains(&"criar_baralho".to_string()));
+        assert!(tool_names(&r).contains(&"exportar_csv".to_string()));
         assert_eq!(r["result"]["cacheScope"], "private");
 
         let r = ask(
@@ -552,7 +553,7 @@ mod tests {
         let r = ask(
             &mut s,
             json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
-                "name":"criar_baralho","arguments":{"nome":"x","cartoes":[]}}}),
+                "name":"exportar_csv","arguments":{}}}),
         );
         assert_eq!(r["result"]["isError"], true);
         assert!(

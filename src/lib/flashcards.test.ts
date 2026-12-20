@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Card } from "./api";
-import { defaultDeckName, fileName, pickCards, sourceLabel, summary } from "./flashcards";
+import { defaultFileName, fileName, pickCards, sourceLabel, summary } from "./flashcards";
 
 const card = (front: string): Card => ({
   front,
@@ -14,8 +14,8 @@ const card = (front: string): Card => ({
 });
 
 describe("flashcards", () => {
-  it("nomeia o baralho pela data", () => {
-    expect(defaultDeckName(new Date(2026, 11, 9))).toBe("Flashcards 09-12-2026");
+  it("nomeia o arquivo pela data", () => {
+    expect(defaultFileName(new Date(2026, 11, 9))).toBe("Flashcards 09-12-2026");
   });
 
   it("tira os cartões desmarcados", () => {

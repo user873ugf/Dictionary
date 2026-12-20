@@ -1,6 +1,6 @@
 //! Servidor MCP do app: deixa o Claude Desktop (e outros clientes MCP) ler
 //! o histórico, as estatísticas e os favoritos, consultar, traduzir e
-//! corrigir, e criar baralhos de flashcards.
+//! corrigir, e exportar o CSV de flashcards para o Anki.
 //!
 //! O protocolo e a ponte ficam no crate `mcp-core`. Aqui ficam:
 //! - [`run_proxy`]: o processo `dicionario.exe --mcp` que o cliente abre;
@@ -288,12 +288,7 @@ impl Handler for AppTools {
                     format!("\"{text}\" não está nos favoritos.")
                 }))
             }
-            "gerar_cartoes"
-            | "listar_baralhos"
-            | "ver_baralho"
-            | "criar_baralho"
-            | "adicionar_cartoes"
-            | "exportar_baralho_csv" => crate::mcp_decks::call(&app, tool, &a, now),
+            "gerar_cartoes" | "exportar_csv" => crate::mcp_flashcards::call(&app, tool, &a, now),
             _ => Err(format!("ferramenta desconhecida: {tool}")),
         }
     }

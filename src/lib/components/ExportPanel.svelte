@@ -2,31 +2,25 @@
   // Exportação para flashcards, aberta pelo botão "Exportar" das
   // Estatísticas: escolhe as fontes e a frequência (o período vem da
   // página), mostra a prévia dos cartões e salva como CSV (pronto para o
-  // Anki) ou como baralho dentro do app.
+  // Anki ou outro app). Os cartões não ficam guardados no app.
   import {
-    deckAddCards,
-    deckCreate,
-    decksList,
     flashcardsPreview,
     flashcardsSaveCsv,
     type Card,
     type CardSet,
     type CardSource,
-    type DeckSummary,
   } from "../api";
   import { posLabel } from "../format";
-  import { defaultDeckName, fileName, pickCards, SOURCES, sourceLabel, summary } from "../flashcards";
+  import { defaultFileName, fileName, pickCards, SOURCES, sourceLabel, summary } from "../flashcards";
 
   interface Props {
     /** Início do período escolhido nas Estatísticas (ms); `null` = tudo. */
     since: number | null;
     periodLabel: string;
     onclose: () => void;
-    /** Abre a aba Baralhos. */
-    ondecks?: () => void;
   }
 
-  let { since, periodLabel, onclose, ondecks }: Props = $props();
+  let { since, periodLabel, onclose }: Props = $props();
 
   let sources = $state<Set<CardSource>>(new Set(["lookups", "translations", "favorites", "errors"]));
   let minCount = $state(1);
@@ -38,10 +32,8 @@
   let error = $state<string | null>(null);
   let message = $state<string | null>(null);
 
-  let deckName = $state(defaultDeckName());
+  let fileStem = $state(defaultFileName());
   let ankiHeader = $state(true);
-  let decks = $state<DeckSummary[]>([]);
-  let target = $state<number | "new">("new");
   let busy = $state(false);
 
   const chosen = $derived(set ? pickCards(set.cards, excluded) : []);
@@ -73,7 +65,6 @@
         limit: Math.min(5000, Math.max(1, Math.floor(limit) || 200)),
       });
       excluded = new Set();
-      decks = await decksList().catch(() => []);
     } catch (e) {
       error = String(e);
     } finally {
@@ -85,32 +76,11 @@
     busy = true;
     error = null;
     try {
-      const path = await flashcardsSaveCsv(deckName, chosen, {
+      const path = await flashcardsSaveCsv(fileStem, chosen, {
         anki_header: ankiHeader,
-        deck: ankiHeader ? deckName.trim() || null : null,
+        deck: ankiHeader ? fileStem.trim() || null : null,
       });
       message = `Salvo em Downloads: ${fileName(path)}. No Anki: Arquivo › Importar.`;
-    } catch (e) {
-      error = String(e);
-    } finally {
-      busy = false;
-    }
-  }
-
-  async function saveDeck() {
-    busy = true;
-    error = null;
-    try {
-      if (target === "new") {
-        const deck = await deckCreate(deckName, chosen);
-        message = `Baralho "${deck.name}" criado com ${deck.cards} ${deck.cards === 1 ? "cartão" : "cartões"}.`;
-      } else {
-        const n = await deckAddCards(target, chosen);
-        const name = decks.find((d) => d.id === target)?.name ?? "";
-        const rep = chosen.length - n;
-        message = `${n} ${n === 1 ? "cartão entrou" : "cartões entraram"} em "${name}"${rep > 0 ? ` (${rep} já ${rep === 1 ? "estava" : "estavam"} lá)` : ""}.`;
-      }
-      decks = await decksList().catch(() => decks);
     } catch (e) {
       error = String(e);
     } finally {
@@ -204,27 +174,14 @@
 
       <div class="row out">
         <label>
-          Nome do baralho
-          <input bind:value={deckName} class="name" spellcheck="false" />
+          Nome do arquivo
+          <input bind:value={fileStem} class="name" spellcheck="false" />
         </label>
         <label class="check" title="Começa o arquivo com #separator, #deck, #columns e #tags column, que o Anki 2.1.54+ lê sozinho. Desligue para outros apps.">
           <input type="checkbox" bind:checked={ankiHeader} />
           Formato do Anki
         </label>
         <button type="button" class="primary" disabled={busy || chosen.length === 0} onclick={saveCsv}>Salvar CSV</button>
-      </div>
-      <div class="row out">
-        <label>
-          Guardar no app em
-          <select bind:value={target}>
-            <option value="new">novo baralho "{deckName.trim() || "sem nome"}"</option>
-            {#each decks as d (d.id)}
-              <option value={d.id}>{d.name} ({d.cards})</option>
-            {/each}
-          </select>
-        </label>
-        <button type="button" disabled={busy || chosen.length === 0} onclick={saveDeck}>Guardar baralho</button>
-        {#if ondecks}<button type="button" class="link" onclick={ondecks}>Ver baralhos</button>{/if}
       </div>
     {/if}
   {/if}
@@ -283,17 +240,13 @@
   input.name {
     width: 14rem;
   }
-  input,
-  select {
+  input {
     font: inherit;
     color: inherit;
     background: color-mix(in srgb, currentColor 6%, transparent);
     border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
     border-radius: 6px;
     padding: 0.15rem 0.4rem;
-  }
-  select option {
-    color: initial;
   }
   button {
     font: inherit;
@@ -309,12 +262,6 @@
     background: #2f6fde;
     border-color: #2f6fde;
     color: white;
-  }
-  button.link {
-    background: none;
-    border: none;
-    color: #2f6fde;
-    padding: 0;
   }
   button:disabled {
     opacity: 0.5;

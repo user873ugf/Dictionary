@@ -7,7 +7,7 @@
 //! mensagens para o app que está na bandeja, por uma conexão TCP local
 //! (`127.0.0.1`) protegida por uma chave aleatória. Assim o servidor usa os
 //! dicionários, o tradutor e o corretor que o app já abriu, e o que o Claude
-//! grava (favoritos, baralhos) aparece na hora na janela.
+//! grava (favoritos) aparece na hora na janela.
 //!
 //! - [`protocol`]: JSON-RPC e os métodos do MCP, nas duas gerações do
 //!   protocolo (com `initialize`, até 2025-11-25, e sem estado, 2026-07-28);
@@ -39,7 +39,7 @@ pub enum Access {
     Off,
     /// Só consultas: ler o histórico, buscar, traduzir, corrigir.
     ReadOnly,
-    /// Também grava: favoritos, baralhos e arquivos exportados.
+    /// Também grava: favoritos e arquivos exportados.
     ReadWrite,
 }
 
