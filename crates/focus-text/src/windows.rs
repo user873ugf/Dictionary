@@ -6,8 +6,13 @@
 use std::hash::{Hash, Hasher};
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::System::Com::SAFEARRAY;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+};
+use windows::Win32::System::Ole::{
+    SafeArrayAccessData, SafeArrayDestroy, SafeArrayGetLBound, SafeArrayGetUBound,
+    SafeArrayUnaccessData,
 };
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
@@ -15,13 +20,17 @@ use windows::Win32::System::Threading::{
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomation2, IUIAutomationElement, IUIAutomationTextPattern,
-    IUIAutomationValuePattern, UIA_CONTROLTYPE_ID, UIA_ComboBoxControlTypeId,
-    UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_IsReadOnlyAttributeId, UIA_TextPatternId,
-    UIA_ValuePatternId,
+    IUIAutomationTextRange, IUIAutomationValuePattern, TextPatternRangeEndpoint_End,
+    TextPatternRangeEndpoint_Start, TextUnit_Character, UIA_CONTROLTYPE_ID,
+    UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
+    UIA_IsReadOnlyAttributeId, UIA_TextPatternId, UIA_ValuePatternId,
 };
 use windows::core::{Interface, PWSTR};
 
-use crate::{AppInfo, Field, FieldKey, Focus, Policy, Rect, Skip, is_excluded, is_sensitive_name};
+use crate::{
+    AppInfo, Field, FieldKey, Focus, Located, Policy, Rect, Skip, is_excluded, is_sensitive_name,
+    rects_from_doubles,
+};
 
 /// Tempo máximo de espera por apps que não respondem, em ms.
 const TIMEOUT_MS: u32 = 800;
@@ -76,6 +85,135 @@ impl Reader {
             read_element(&element, policy)
         }
     }
+
+    pub(crate) fn locate(&self, key: FieldKey, spans: &[(usize, usize)]) -> Option<Located> {
+        unsafe {
+            let element = self.automation.GetFocusedElement().ok()?;
+            if field_key(&element)? != key {
+                return None;
+            }
+            let pattern: IUIAutomationTextPattern =
+                element.GetCurrentPatternAs(UIA_TextPatternId).ok()?;
+            let doc = pattern.DocumentRange().ok()?;
+            let rects = spans
+                .iter()
+                .map(|&(start, len)| span_rects(&doc, start, len).unwrap_or_default())
+                .collect();
+            Some(Located {
+                rects,
+                caret: caret_offset(&pattern, &doc),
+            })
+        }
+    }
+}
+
+/// Identidade do campo (igual à de [`read_element`]).
+unsafe fn field_key(element: &IUIAutomationElement) -> Option<FieldKey> {
+    unsafe {
+        let pid = element.CurrentProcessId().ok()? as u32;
+        let control = element.CurrentControlType().ok()?;
+        let id = element
+            .CurrentAutomationId()
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        let class = element
+            .CurrentClassName()
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        let window = element
+            .CurrentNativeWindowHandle()
+            .map(|h| h.0 as isize)
+            .unwrap_or(0);
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        id.hash(&mut h);
+        class.hash(&mut h);
+        Some(FieldKey {
+            pid,
+            window,
+            control: control.0,
+            runtime: h.finish(),
+        })
+    }
+}
+
+/// Retângulos do trecho `start..start+len` (em caracteres do documento).
+unsafe fn span_rects(doc: &IUIAutomationTextRange, start: usize, len: usize) -> Option<Vec<Rect>> {
+    unsafe {
+        let range = doc.Clone().ok()?;
+        // Fecha o trecho no começo do documento e anda até o erro.
+        range
+            .MoveEndpointByRange(
+                TextPatternRangeEndpoint_End,
+                &range,
+                TextPatternRangeEndpoint_Start,
+            )
+            .ok()?;
+        let start = i32::try_from(start).ok()?;
+        if start > 0 && range.Move(TextUnit_Character, start).ok()? != start {
+            return None;
+        }
+        let len = i32::try_from(len).ok()?;
+        range
+            .MoveEndpointByUnit(TextPatternRangeEndpoint_End, TextUnit_Character, len)
+            .ok()?;
+        let array = range.GetBoundingRectangles().ok()?;
+        Some(rects_from_doubles(&doubles(array)))
+    }
+}
+
+/// Posição do cursor de texto em unidades UTF-16 (só com o cursor piscando,
+/// sem uma seleção).
+unsafe fn caret_offset(
+    pattern: &IUIAutomationTextPattern,
+    doc: &IUIAutomationTextRange,
+) -> Option<usize> {
+    unsafe {
+        let selection = pattern.GetSelection().ok()?;
+        if selection.Length().ok()? != 1 {
+            return None;
+        }
+        let caret = selection.GetElement(0).ok()?;
+        let empty = caret
+            .CompareEndpoints(
+                TextPatternRangeEndpoint_Start,
+                &caret,
+                TextPatternRangeEndpoint_End,
+            )
+            .ok()?;
+        if empty != 0 {
+            return None;
+        }
+        let before = doc.Clone().ok()?;
+        before
+            .MoveEndpointByRange(
+                TextPatternRangeEndpoint_End,
+                &caret,
+                TextPatternRangeEndpoint_Start,
+            )
+            .ok()?;
+        let text = before.GetText(-1).ok()?.to_string();
+        Some(text.encode_utf16().count())
+    }
+}
+
+/// Lê e libera um SAFEARRAY de `double`.
+unsafe fn doubles(array: *mut SAFEARRAY) -> Vec<f64> {
+    unsafe {
+        if array.is_null() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        if let (Ok(lo), Ok(hi)) = (SafeArrayGetLBound(array, 1), SafeArrayGetUBound(array, 1)) {
+            let n = (hi - lo + 1).max(0) as usize;
+            let mut data: *mut core::ffi::c_void = std::ptr::null_mut();
+            if n > 0 && SafeArrayAccessData(array, &mut data).is_ok() {
+                out.extend_from_slice(std::slice::from_raw_parts(data as *const f64, n));
+                let _ = SafeArrayUnaccessData(array);
+            }
+        }
+        let _ = SafeArrayDestroy(array);
+        out
+    }
 }
 
 unsafe fn read_element(element: &IUIAutomationElement, policy: &Policy) -> Result<Focus, String> {
@@ -115,10 +253,6 @@ unsafe fn read_element(element: &IUIAutomationElement, policy: &Policy) -> Resul
             .unwrap_or_default();
         let help = element
             .CurrentHelpText()
-            .map(|s| s.to_string())
-            .unwrap_or_default();
-        let class = element
-            .CurrentClassName()
             .map(|s| s.to_string())
             .unwrap_or_default();
         if is_sensitive_name(&[&name, &id, &help]) {
@@ -184,10 +318,6 @@ unsafe fn read_element(element: &IUIAutomationElement, policy: &Policy) -> Resul
         } else {
             "Outro"
         };
-        let window = element
-            .CurrentNativeWindowHandle()
-            .map(|h| h.0 as isize)
-            .unwrap_or(0);
         let bounds = element
             .CurrentBoundingRectangle()
             .map(|r| Rect {
@@ -197,15 +327,7 @@ unsafe fn read_element(element: &IUIAutomationElement, policy: &Policy) -> Resul
                 height: r.bottom - r.top,
             })
             .unwrap_or_default();
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        id.hash(&mut h);
-        class.hash(&mut h);
-        let key = FieldKey {
-            pid,
-            window,
-            control: control.0,
-            runtime: h.finish(),
-        };
+        let key = field_key(element).unwrap_or_default();
         Ok(Focus::Field(Field {
             app,
             key,

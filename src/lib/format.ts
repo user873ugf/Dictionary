@@ -192,6 +192,7 @@ const ORIGIN_LABELS: Record<string, string> = {
   translate_tab: "Traduzir",
   file: "arquivo",
   checker: "Corrigir",
+  global: "PC inteiro",
 };
 
 export function originLabel(origin: string): string {

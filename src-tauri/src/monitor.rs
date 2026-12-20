@@ -21,11 +21,14 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use focus_text::{Focus, Policy, Reader, Skip, Watcher};
+use std::collections::HashSet;
+
+use focus_text::{FieldKey, Focus, Policy, Reader, Skip, Watcher};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::SettingsState;
+use crate::overlay;
 use crate::settings::MonitorSettings;
 
 pub const STATUS_EVENT: &str = "monitor-status";
@@ -33,6 +36,8 @@ pub const RESULT_EVENT: &str = "monitor-result";
 
 /// Intervalo entre leituras do campo em foco.
 const POLL: Duration = Duration::from_millis(400);
+/// Intervalo com erros sublinhados na tela.
+const FAST_POLL: Duration = Duration::from_millis(250);
 /// Intervalo com o corretor desligado ou pausado.
 const IDLE_POLL: Duration = Duration::from_secs(1);
 
@@ -96,6 +101,10 @@ pub struct MonitorResult {
 
 pub struct MonitorState {
     paused: AtomicBool,
+    /// Pedido de nova verificação (dicionário pessoal ou regra mudou).
+    recheck: AtomicBool,
+    /// O usuário fechou o balão.
+    balloon_closed: AtomicBool,
     status: Mutex<MonitorStatus>,
 }
 
@@ -103,6 +112,8 @@ impl Default for MonitorState {
     fn default() -> Self {
         MonitorState {
             paused: AtomicBool::new(false),
+            recheck: AtomicBool::new(false),
+            balloon_closed: AtomicBool::new(false),
             status: Mutex::new(MonitorStatus {
                 watch: Watch::Off,
                 enabled: false,
@@ -113,7 +124,7 @@ impl Default for MonitorState {
     }
 }
 
-fn monitor_settings<R: Runtime>(app: &AppHandle<R>) -> MonitorSettings {
+fn monitor_settings(app: &AppHandle) -> MonitorSettings {
     app.state::<SettingsState>()
         .current
         .lock()
@@ -123,7 +134,7 @@ fn monitor_settings<R: Runtime>(app: &AppHandle<R>) -> MonitorSettings {
 }
 
 /// Muda o estado e avisa as janelas (só quando muda de fato).
-fn set_watch<R: Runtime>(app: &AppHandle<R>, watch: Watch, enabled: bool) {
+fn set_watch(app: &AppHandle, watch: Watch, enabled: bool) {
     let state = app.state::<MonitorState>();
     let paused = state.paused.load(Ordering::Relaxed);
     let snapshot = {
@@ -148,7 +159,7 @@ fn now_ms() -> u64 {
 
 /// Abre a thread do corretor global (fica parada enquanto a opção estiver
 /// desligada).
-pub fn start<R: Runtime>(app: &AppHandle<R>) {
+pub fn start(app: &AppHandle) {
     let app = app.clone();
     std::thread::Builder::new()
         .name("corretor-global".into())
@@ -156,27 +167,177 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
         .ok();
 }
 
-fn run<R: Runtime>(app: AppHandle<R>) {
+/// Última verificação do campo em foco, enquanto o texto não muda: os erros
+/// (só em memória) para o sublinhado e o balão.
+struct Shown {
+    key: FieldKey,
+    hash: u64,
+    bounds: focus_text::Rect,
+    issues: Vec<grammar_core::Issue>,
+    spans: Vec<(usize, usize)>,
+    /// Posição do cursor de texto na última leitura (o balão abre quando o
+    /// cursor vai para dentro de um erro, ou seja, quando o usuário clica
+    /// nele).
+    caret: Option<Option<usize>>,
+    /// Erro aberto no balão.
+    balloon: Option<usize>,
+    marks: Option<(focus_text::Rect, Vec<overlay::Mark>)>,
+}
+
+/// Erros já gravados no histórico neste campo (regra + palavra), para não
+/// gravar de novo a cada verificação enquanto o usuário escreve.
+#[derive(Default)]
+struct Recorded {
+    key: Option<FieldKey>,
+    seen: HashSet<String>,
+}
+
+impl Recorded {
+    /// Devolve `true` se o erro ainda não foi gravado neste campo.
+    fn first_time(&mut self, key: FieldKey, issue: &grammar_core::Issue) -> bool {
+        if self.key != Some(key) {
+            self.key = Some(key);
+            self.seen.clear();
+        }
+        self.seen.insert(format!(
+            "{}\u{0}{}",
+            issue.rule_id,
+            issue.error.to_lowercase()
+        ))
+    }
+}
+
+/// O erro termina no fim do texto, colado numa letra: é a palavra que o
+/// usuário ainda está digitando ("conhe|"). Aparece sublinhado, mas não vai
+/// para o histórico.
+pub fn still_typing(text: &str, issue: &grammar_core::Issue) -> bool {
+    let len: usize = text.encode_utf16().count();
+    issue.offset + issue.length >= len && text.chars().last().is_some_and(char::is_alphanumeric)
+}
+
+fn record_errors(
+    app: &AppHandle,
+    text: &str,
+    key: FieldKey,
+    issues: &[grammar_core::Issue],
+    recorded: &mut Recorded,
+) {
+    for issue in issues {
+        if still_typing(text, issue) || !recorded.first_time(key, issue) {
+            continue;
+        }
+        // Só o erro: a palavra, o tipo, a regra e a correção. Sem a frase e
+        // sem o app.
+        let mut event = history_core::NewEvent::new(
+            history_core::Kind::Correction,
+            history_core::Origin::Global,
+            issue.error.clone(),
+        );
+        event.lang = Some(issue.language.clone());
+        event.category = Some(issue.category.as_str().to_string());
+        event.rule = Some(issue.rule_id.clone());
+        event.message = Some(if issue.rule.is_empty() {
+            issue.message.clone()
+        } else {
+            issue.rule.clone()
+        });
+        event.result = issue.replacements.first().cloned();
+        if let Err(e) = crate::library::record(app, event) {
+            eprintln!("corretor global: histórico: {e}");
+        }
+    }
+}
+
+/// Atualiza o sublinhado e o balão do campo verificado.
+fn refresh_marks(app: &AppHandle, reader: &Reader, shown: &mut Shown) {
+    let Some(located) = reader.locate(shown.key, &shown.spans) else {
+        // Campo sem posições (só ValuePattern): sem sublinhado.
+        if shown.marks.take().is_some() {
+            overlay::hide_marks(app);
+        }
+        return;
+    };
+    let spans: Vec<_> = located
+        .rects
+        .iter()
+        .enumerate()
+        .map(|(i, rects)| (i, shown.issues[i].category, rects.clone()))
+        .collect();
+    let layout = overlay::layout(shown.bounds, &spans);
+    if layout != shown.marks {
+        match &layout {
+            Some((area, marks)) => overlay::show_marks(app, *area, marks),
+            None => overlay::hide_marks(app),
+        }
+        shown.marks = layout;
+    }
+    // Balão: só quando o cursor muda de lugar (um clique), não logo depois
+    // da verificação, com o cursor no fim do texto que acabou de digitar.
+    let caret = located.caret;
+    let moved = shown.caret.is_some_and(|before| before != caret);
+    shown.caret = Some(caret);
+    let target = caret.and_then(|c| focus_text::span_at(&shown.spans, c));
+    match target {
+        Some(i) if moved && shown.balloon != Some(i) => {
+            if let Some(word) = located.rects[i].first() {
+                overlay::show_balloon(app, &shown.issues[i], *word);
+                shown.balloon = Some(i);
+            }
+        }
+        None if moved && shown.balloon.is_some() => {
+            overlay::hide_balloon(app);
+            shown.balloon = None;
+        }
+        _ => {}
+    }
+}
+
+/// Maior número de erros sublinhados num campo (cada um custa algumas
+/// chamadas à UI Automation por leitura).
+const MAX_MARKS: usize = 40;
+
+fn run(app: AppHandle) {
     let mut reader: Option<Result<Reader, String>> = None;
     let mut watcher = Watcher::new(Duration::from_millis(1500));
     let mut last_settings: Option<MonitorSettings> = None;
+    let mut shown: Option<Shown> = None;
+    let mut recorded = Recorded::default();
     let own_pid = std::process::id();
+    let clear = |shown: &mut Option<Shown>| {
+        if shown.take().is_some() {
+            overlay::hide_all(&app);
+        }
+    };
     loop {
         let settings = monitor_settings(&app);
-        if last_settings.as_ref() != Some(&settings) {
+        let state = app.state::<MonitorState>();
+        if last_settings.as_ref() != Some(&settings) || state.recheck.swap(false, Ordering::Relaxed)
+        {
             watcher.reset();
             watcher.idle = Duration::from_millis(settings.idle_ms.clamp(300, 10_000));
             last_settings = Some(settings.clone());
+            clear(&mut shown);
+        }
+        if state.balloon_closed.swap(false, Ordering::Relaxed)
+            && let Some(s) = shown.as_mut()
+        {
+            // Fechado pelo usuário: só reabre quando o cursor mudar.
+            s.balloon = s
+                .caret
+                .flatten()
+                .and_then(|c| focus_text::span_at(&s.spans, c));
         }
         if !settings.enabled {
             // Solta a conexão com a UI Automation enquanto estiver desligado.
             reader = None;
+            clear(&mut shown);
             set_watch(&app, Watch::Off, false);
             std::thread::sleep(IDLE_POLL);
             continue;
         }
-        if app.state::<MonitorState>().paused.load(Ordering::Relaxed) {
+        if state.paused.load(Ordering::Relaxed) {
             watcher.forget();
+            clear(&mut shown);
             set_watch(&app, Watch::Paused, true);
             std::thread::sleep(IDLE_POLL);
             continue;
@@ -204,10 +365,12 @@ fn run<R: Runtime>(app: AppHandle<R>) {
         match r.read(&policy) {
             Ok(Focus::Nothing) => {
                 watcher.forget();
+                clear(&mut shown);
                 set_watch(&app, Watch::Idle, true);
             }
             Ok(Focus::Skipped { app: owner, reason }) => {
                 watcher.forget();
+                clear(&mut shown);
                 set_watch(
                     &app,
                     Watch::Skipped {
@@ -230,14 +393,33 @@ fn run<R: Runtime>(app: AppHandle<R>) {
                     true,
                 );
                 let hash = focus_text::text_hash(&field.text);
+                // Texto mudou (o usuário voltou a digitar) ou outro campo: o
+                // sublinhado antigo sai até a próxima verificação.
+                if shown
+                    .as_ref()
+                    .is_some_and(|s| s.key != field.key || s.hash != hash)
+                {
+                    clear(&mut shown);
+                }
+                if let Some(s) = shown.as_mut() {
+                    s.bounds = field.bounds;
+                    refresh_marks(&app, r, s);
+                }
                 if watcher.observe(field.key, hash, Instant::now()) && !field.text.trim().is_empty()
                 {
                     set_watch(&app, Watch::Checking { app: name.clone() }, true);
                     let chars = field.text.chars().count();
-                    // O texto sai daqui para o corretor e não volta.
-                    match crate::grammar::check_blocking(&app, field.text, None, false) {
+                    let key = field.key;
+                    let bounds = field.bounds;
+                    let text = field.text;
+                    // O texto vai para o corretor e é descartado no fim deste bloco.
+                    match crate::grammar::check_blocking(&app, text.clone(), None, false) {
                         Ok(response) => {
-                            let result = response.result;
+                            let mut result = response.result;
+                            for issue in &mut result.issues {
+                                issue.sentence.clear();
+                            }
+                            record_errors(&app, &text, key, &result.issues, &mut recorded);
                             let _ = app.emit(
                                 RESULT_EVENT,
                                 MonitorResult {
@@ -248,19 +430,28 @@ fn run<R: Runtime>(app: AppHandle<R>) {
                                     chars,
                                     languages: result
                                         .spans
-                                        .into_iter()
-                                        .map(|s| s.language)
+                                        .iter()
+                                        .map(|s| s.language.clone())
                                         .collect(),
-                                    issues: result
-                                        .issues
-                                        .into_iter()
-                                        .map(|mut i| {
-                                            i.sentence.clear();
-                                            i
-                                        })
-                                        .collect(),
+                                    issues: result.issues.clone(),
                                 },
                             );
+                            let issues: Vec<_> =
+                                result.issues.into_iter().take(MAX_MARKS).collect();
+                            if !issues.is_empty() {
+                                let mut s = Shown {
+                                    key,
+                                    hash,
+                                    bounds,
+                                    spans: issues.iter().map(|i| (i.offset, i.length)).collect(),
+                                    issues,
+                                    caret: None,
+                                    balloon: None,
+                                    marks: None,
+                                };
+                                refresh_marks(&app, r, &mut s);
+                                shown = Some(s);
+                            }
                             set_watch(&app, Watch::Watching { app: name, control }, true);
                         }
                         Err(message) => set_watch(&app, Watch::Error { message }, true),
@@ -269,23 +460,44 @@ fn run<R: Runtime>(app: AppHandle<R>) {
             }
             Err(message) => {
                 watcher.forget();
+                clear(&mut shown);
                 set_watch(&app, Watch::Error { message }, true);
             }
         }
-        std::thread::sleep(POLL);
+        // Mais rápido com erros na tela, para o balão abrir logo após o clique.
+        std::thread::sleep(if shown.is_some() { FAST_POLL } else { POLL });
     }
 }
 
-pub fn status<R: Runtime>(app: &AppHandle<R>) -> MonitorStatus {
+/// O balão foi fechado pelo usuário.
+pub fn balloon_closed(app: &AppHandle) {
+    app.state::<MonitorState>()
+        .balloon_closed
+        .store(true, Ordering::Relaxed);
+}
+
+/// Verifica de novo o campo em foco (depois de mudar o dicionário pessoal
+/// ou desligar uma regra pelo balão).
+#[tauri::command]
+pub fn monitor_recheck(app: AppHandle) {
+    let state = app.state::<MonitorState>();
+    state.recheck.store(true, Ordering::Relaxed);
+    overlay::hide_balloon(&app);
+}
+
+pub fn status(app: &AppHandle) -> MonitorStatus {
     app.state::<MonitorState>().status.lock().unwrap().clone()
 }
 
 /// Pausa ou retoma (bandeja e modo de teste). A pausa vale até retomar ou
 /// fechar o app.
-pub fn set_paused<R: Runtime>(app: &AppHandle<R>, paused: bool) -> MonitorStatus {
+pub fn set_paused(app: &AppHandle, paused: bool) -> MonitorStatus {
     let state = app.state::<MonitorState>();
     state.paused.store(paused, Ordering::Relaxed);
     crate::tray::set_monitor_paused(app, paused);
+    if paused {
+        overlay::hide_all(app);
+    }
     let snapshot = {
         let mut status = state.status.lock().unwrap();
         status.paused = paused;
@@ -298,7 +510,7 @@ pub fn set_paused<R: Runtime>(app: &AppHandle<R>, paused: bool) -> MonitorStatus
     snapshot
 }
 
-pub fn toggle_paused<R: Runtime>(app: &AppHandle<R>) {
+pub fn toggle_paused(app: &AppHandle) {
     let paused = app.state::<MonitorState>().paused.load(Ordering::Relaxed);
     set_paused(app, !paused);
 }
@@ -316,6 +528,51 @@ pub fn monitor_set_paused(app: AppHandle, paused: bool) -> MonitorStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn issue(offset: usize, error: &str) -> grammar_core::Issue {
+        grammar_core::Issue {
+            offset,
+            length: error.encode_utf16().count(),
+            error: error.into(),
+            message: String::new(),
+            short_message: None,
+            replacements: vec![],
+            category: grammar_core::Category::Spelling,
+            category_name: String::new(),
+            rule_id: "R".into(),
+            rule: String::new(),
+            issue_type: String::new(),
+            sentence: String::new(),
+            urls: vec![],
+            language: "pt-BR".into(),
+        }
+    }
+
+    #[test]
+    fn word_being_typed_is_not_recorded() {
+        assert!(still_typing("Eu conhe", &issue(3, "conhe")));
+        assert!(!still_typing("Eu conhe ", &issue(3, "conhe")));
+        assert!(!still_typing("Eu foi.", &issue(0, "Eu foi")));
+        assert!(!still_typing("umm teste", &issue(0, "umm")));
+    }
+
+    #[test]
+    fn each_error_is_recorded_once_per_field() {
+        let a = FieldKey {
+            pid: 1,
+            ..Default::default()
+        };
+        let b = FieldKey {
+            pid: 2,
+            ..Default::default()
+        };
+        let mut r = Recorded::default();
+        assert!(r.first_time(a, &issue(0, "umm")));
+        assert!(!r.first_time(a, &issue(10, "Umm")));
+        assert!(r.first_time(a, &issue(0, "outro")));
+        // Outro campo: começa de novo.
+        assert!(r.first_time(b, &issue(0, "umm")));
+    }
 
     #[test]
     fn status_serializes_flat_with_state_tag() {

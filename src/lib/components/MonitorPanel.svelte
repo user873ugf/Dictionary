@@ -46,7 +46,7 @@
 
 {#if status}
   <details class="card" open={status.enabled}>
-    <summary>Corretor no PC inteiro: modo de teste</summary>
+    <summary>Corretor no PC inteiro: o que está acontecendo</summary>
     {#if !status.supported}
       <p class="note">Por enquanto o corretor no PC inteiro só funciona no Windows.</p>
     {:else}
@@ -61,8 +61,9 @@
       </div>
       <p class="note">
         Escreva em qualquer app (WhatsApp, navegador, Word, Bloco de Notas) e pare de digitar por um
-        instante: cada verificação aparece aqui. Nada é corrigido no app e nada vai para o
-        histórico; esta lista some ao fechar o Dicionário.
+        instante: os erros ficam sublinhados no próprio app e cada verificação aparece aqui. Clique
+        numa palavra sublinhada para ver a explicação. Nada é corrigido no app. O histórico guarda
+        só o erro (palavra, tipo, regra e correção); esta lista some ao fechar o Dicionário.
       </p>
       {#if results.length > 0}
         <div class="row">

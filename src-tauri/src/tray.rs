@@ -2,11 +2,11 @@
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Manager, Wry};
 
 use crate::{Page, show_main};
 
-pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Abrir Dicionário", true, None::<&str>)?;
     let history = MenuItem::with_id(app, "history", "Histórico", true, None::<&str>)?;
     let favorites = MenuItem::with_id(app, "favorites", "Favoritos", true, None::<&str>)?;
@@ -67,10 +67,10 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 
 /// Item "Pausar corretor global" do menu, para marcar quando a pausa muda
 /// por outro lugar (o modo de teste).
-struct PauseItem<R: Runtime>(CheckMenuItem<R>);
+struct PauseItem(CheckMenuItem<Wry>);
 
-pub fn set_monitor_paused<R: Runtime>(app: &AppHandle<R>, paused: bool) {
-    if let Some(item) = app.try_state::<PauseItem<R>>() {
+pub fn set_monitor_paused(app: &AppHandle, paused: bool) {
+    if let Some(item) = app.try_state::<PauseItem>() {
         let _ = item.0.set_checked(paused);
     }
 }

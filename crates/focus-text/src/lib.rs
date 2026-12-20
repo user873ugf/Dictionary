@@ -175,6 +175,58 @@ impl Reader {
     }
 }
 
+/// Onde estão os erros na tela e onde está o cursor de texto, no campo em
+/// foco (para o sublinhado e o balão da fase 8C).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Located {
+    /// Retângulos de cada trecho pedido (um por linha que ele ocupa; vazio
+    /// se o trecho está fora da área visível).
+    pub rects: Vec<Vec<Rect>>,
+    /// Posição do cursor de texto, em unidades UTF-16 desde o começo do
+    /// texto (`None` com uma seleção de verdade ou se o app não diz).
+    pub caret: Option<usize>,
+}
+
+impl Reader {
+    /// Retângulos dos trechos `spans` (início e tamanho em UTF-16) e posição
+    /// do cursor, se o campo em foco ainda é `key`. `None` se o foco mudou
+    /// ou o app não dá as posições (campos só com ValuePattern).
+    pub fn locate(&self, key: FieldKey, spans: &[(usize, usize)]) -> Option<Located> {
+        #[cfg(windows)]
+        {
+            self.inner.locate(key, spans)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (key, spans);
+            None
+        }
+    }
+}
+
+/// Converte a lista de `double` da UI Automation (x, y, largura, altura, …)
+/// em retângulos, sem os vazios.
+pub fn rects_from_doubles(values: &[f64]) -> Vec<Rect> {
+    values
+        .chunks_exact(4)
+        .map(|c| Rect {
+            left: c[0].round() as i32,
+            top: c[1].round() as i32,
+            width: c[2].round() as i32,
+            height: c[3].round() as i32,
+        })
+        .filter(|r| r.width > 0 && r.height > 0)
+        .collect()
+}
+
+/// Índice do trecho (início e tamanho) em que o cursor está, incluindo as
+/// pontas ("cas|a" e "casa|" contam como dentro de "casa").
+pub fn span_at(spans: &[(usize, usize)], caret: usize) -> Option<usize> {
+    spans
+        .iter()
+        .position(|&(start, len)| len > 0 && caret >= start && caret <= start + len)
+}
+
 /// Nome do processo sem caminho, sem ".exe" e em minúsculas.
 pub fn process_key(name: &str) -> String {
     let base = name.rsplit(['\\', '/']).next().unwrap_or(name).trim();
@@ -415,6 +467,26 @@ mod tests {
         // precisam aparecer de novo).
         assert!(!w.observe(key, 11, ms(8100)));
         assert!(w.observe(key, 11, ms(9200)));
+    }
+
+    #[test]
+    fn rects_and_caret_positions() {
+        let rects = rects_from_doubles(&[10.0, 20.4, 30.0, 15.0, 0.0, 0.0, 0.0, 0.0, 5.0]);
+        assert_eq!(
+            rects,
+            [Rect {
+                left: 10,
+                top: 20,
+                width: 30,
+                height: 15
+            }]
+        );
+        let spans = [(3, 2), (10, 4)];
+        assert_eq!(span_at(&spans, 3), Some(0));
+        assert_eq!(span_at(&spans, 5), Some(0));
+        assert_eq!(span_at(&spans, 6), None);
+        assert_eq!(span_at(&spans, 12), Some(1));
+        assert_eq!(span_at(&[(0, 0)], 0), None);
     }
 
     #[test]

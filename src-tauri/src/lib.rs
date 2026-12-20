@@ -14,6 +14,7 @@ mod library;
 mod mcp;
 mod mcp_decks;
 mod monitor;
+mod overlay;
 mod popup;
 mod settings;
 mod shortcuts;
@@ -255,6 +256,7 @@ pub fn run() {
         .manage(translator::SharedTranslator::default())
         .manage(grammar::SharedGrammar::default())
         .manage(monitor::MonitorState::default())
+        .manage(overlay::OverlayState::default())
         .setup(|app| {
             let handle = app.handle();
             let path = app.path().app_config_dir()?.join(settings::FILE_NAME);
@@ -361,6 +363,10 @@ pub fn run() {
             grammar::grammar_set_rule,
             monitor::monitor_status,
             monitor::monitor_set_paused,
+            monitor::monitor_recheck,
+            overlay::balloon_hide,
+            overlay::overlay_marks,
+            overlay::balloon_issue,
             mcp::mcp_status,
             mcp::mcp_add_to_claude,
         ])

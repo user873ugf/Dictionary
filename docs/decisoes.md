@@ -57,3 +57,15 @@ Observações:
   não lê. Campos de senha também ficam de fora quando o app não responde se o campo é de senha.
 - A verificação usa o modo estrito da detecção de idioma (sem palpite para frase curta sozinha).
 - Nesta fase nada vai para o histórico. A 8C grava só o erro (palavra, tipo, regra, correção).
+
+## Sublinhado e balão (fase 8C)
+
+- O "clique na palavra" é detectado pelo cursor de texto: quando ele muda de lugar e para dentro de
+  um erro, sem o texto mudar, o balão abre. Assim não há gancho de mouse nem de teclado, e a camada
+  do sublinhado pode deixar passar todos os cliques para o app.
+- A camada e o balão são janelas que não recebem foco (`focusable(false)`): o campo em que o usuário
+  digita continua com o foco, e o corretor continua lendo o mesmo campo.
+- O sublinhado só aparece enquanto o texto está igual ao verificado; ao voltar a digitar, ele some até
+  a próxima verificação (redesenhar com o texto mudando exigiria verificar de novo de qualquer jeito).
+- No máximo 40 erros sublinhados por campo; as posições são lidas de novo a cada 0,25 s para
+  acompanhar a rolagem e a janela sendo movida.

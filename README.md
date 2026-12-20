@@ -318,32 +318,46 @@ Com o corretor aberto, o app usa de 500 MB a 1 GB de memória a mais (o Java fic
 A primeira verificação de cada idioma carrega as regras; o app faz isso ao abrir o corretor.
 No Windows, o Java roda sem janela e fecha junto com o app, mesmo se o app travar.
 
-### Corretor no PC inteiro (Windows, em teste)
+### Corretor no PC inteiro (Windows)
 
 Em **Configurações › Corretor no PC inteiro**, a opção "Acompanhar o que eu escrevo em qualquer app"
 (desligada por padrão) faz o app ler o campo em que você está digitando, em qualquer programa, e
 verificar o texto quando você para de digitar por 1,5 s. Cada frase é corrigida no seu idioma, no
-modo estrito: frase curta sem contexto não é marcada. Nesta fase (8B) os erros aparecem só no
-**modo de teste**, no fim da aba Corrigir, com o app, o tipo de campo, os idiomas e as palavras
-marcadas. O sublinhado na tela vem na fase 8C.
+modo estrito: frase curta sem contexto não é marcada.
+
+- **Sublinhado:** os erros ganham uma onda na cor do tipo (vermelho para ortografia, laranja para
+  gramática…) por cima do próprio app, numa camada transparente que não recebe cliques e não muda
+  nada do que você escreveu. Ao voltar a digitar, o sublinhado some até a próxima verificação.
+- **Balão:** clique numa palavra sublinhada (o cursor de texto parado dentro dela) e abre um balão
+  com o tipo de erro, a explicação, a regra e as correções. Clicar numa correção a copia; o texto no
+  app continua como está. Também tem "Ver no dicionário", "Adicionar ao dicionário pessoal" (erros
+  de ortografia) e "Desligar esta regra". O balão não tira o foco do campo.
+- **Histórico:** cada erro entra uma vez no histórico (origem "PC inteiro") com a palavra, o tipo,
+  a regra e a correção, sem a frase e sem o app. A palavra que você ainda está digitando (no fim do
+  texto) não é gravada. Desligar "Guardar as consultas no histórico" também desliga isto.
+- No fim da aba Corrigir, **Corretor no PC inteiro: o que está acontecendo** mostra o app lido, por
+  que um campo não é lido e cada verificação, para conferir em quais apps funciona.
 
 Segurança:
 
 - Não é um registro de teclas. A cada 0,4 s o app pergunta ao Windows, pela UI Automation (a mesma
   acessibilidade dos leitores de tela), qual campo está em foco e o que está escrito nele.
-- O texto fica só na memória durante a verificação e é descartado. Nada vai para o disco, para o
-  histórico ou para fora do computador. O modo de teste recebe só as palavras marcadas, sem o texto
-  e sem as frases, e a lista some ao fechar o app.
+- O texto fica só na memória durante a verificação e é descartado. Nada dele vai para o disco ou
+  para fora do computador; o histórico recebe só o erro. A aba Corrigir recebe só as palavras
+  marcadas, sem o texto e sem as frases, e a lista some ao fechar o app.
 - Nunca são lidos: campos de senha, campos cujo nome indica cartão, CVV, código de verificação, PIN,
   token ou CPF, os apps da lista de excluídos (já vêm 1Password, Bitwarden, Dashlane, KeePass,
   KeePassXC, LastPass e Proton Pass) e as janelas do próprio Dicionário. Essas checagens vêm antes de
   qualquer leitura.
 - Só campos editáveis: a página de um site ou um documento aberto para leitura não são lidos.
-- **Pausar corretor global**, no menu da bandeja (ou o botão do modo de teste), para tudo na hora.
+- **Pausar corretor global**, no menu da bandeja (ou o botão na aba Corrigir), para tudo na hora e
+  tira o sublinhado.
 
 Limites: apps que não expõem o texto ao Windows (alguns em Electron, jogos, terminais) aparecem no
-modo de teste como "este app não expõe o texto". Campos com mais de 10 mil caracteres (um documento
-inteiro do Word) ficam de fora por enquanto. No Linux e no macOS a opção não faz nada.
+aba Corrigir como "este app não expõe o texto". Campos que dão o texto mas não as posições (só
+ValuePattern) são verificados e vão para o histórico, mas sem sublinhado. Campos com mais de 10 mil
+caracteres (um documento inteiro do Word) ficam de fora por enquanto. No Linux e no macOS a opção
+não faz nada.
 
 ## Claude e outros assistentes (MCP)
 

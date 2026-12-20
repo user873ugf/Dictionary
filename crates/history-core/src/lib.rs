@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS events (
     id          INTEGER PRIMARY KEY,
     at          INTEGER NOT NULL,           -- ms desde 1970 (UTC)
     kind        TEXT    NOT NULL,           -- lookup | translation | correction
-    origin      TEXT    NOT NULL,           -- popup | main | translate_tab | file | checker
+    origin      TEXT    NOT NULL,           -- popup | main | translate_tab | file | checker | global
     text        TEXT    NOT NULL,           -- consulta, texto traduzido ou trecho com erro
     key         TEXT    NOT NULL,           -- text normalizado (minúsculas, espaços colapsados)
     is_word     INTEGER NOT NULL DEFAULT 0, -- palavra ou expressão curta (não frase)
@@ -121,6 +121,8 @@ pub enum Origin {
     File,
     /// Aba Corrigir ou atalho do corretor.
     Checker,
+    /// Corretor no PC inteiro (só o erro, sem a frase nem o app).
+    Global,
 }
 
 impl Origin {
@@ -131,6 +133,7 @@ impl Origin {
             Origin::TranslateTab => "translate_tab",
             Origin::File => "file",
             Origin::Checker => "checker",
+            Origin::Global => "global",
         }
     }
 
@@ -140,6 +143,7 @@ impl Origin {
             "translate_tab" => Origin::TranslateTab,
             "file" => Origin::File,
             "checker" => Origin::Checker,
+            "global" => Origin::Global,
             _ => Origin::Main,
         }
     }

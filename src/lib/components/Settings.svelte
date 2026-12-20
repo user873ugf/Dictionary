@@ -268,7 +268,9 @@
       para de digitar, e corrige cada frase no idioma dela. Não é um registro de teclas: o texto fica
       só na memória durante a verificação e é descartado; nada vai para o disco nem sai do
       computador. Campos de senha e de cartão ou código nunca são lidos. Dá para pausar pelo ícone
-      da bandeja. Nesta versão os erros aparecem no modo de teste da aba Corrigir.
+      da bandeja. Os erros ficam sublinhados no próprio app; clique numa palavra sublinhada para ver
+      a explicação e a correção. O histórico guarda só o erro (palavra, tipo, regra e correção), sem
+      a frase nem o app.
     </p>
     <label class="block">
       Apps que nunca são lidos (um por linha, nome do executável)
