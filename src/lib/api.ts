@@ -37,6 +37,8 @@ export interface MonitorSettings {
   idle_ms: number;
   /** Aparência das marcas de cada tipo de erro. */
   underline: UnderlineStyles;
+  /** Ler a imagem do campo (OCR) quando o app não informa a posição das palavras. */
+  ocr: boolean;
 }
 
 export interface Settings {

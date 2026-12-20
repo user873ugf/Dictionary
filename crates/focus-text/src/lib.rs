@@ -192,14 +192,25 @@ impl Reader {
     /// do cursor no campo `key`: o em foco ou, se o foco saiu, o último lido.
     /// Trechos cobertos por outra janela ficam de fora. `None` se o campo
     /// sumiu ou o app não dá as posições (campos só com ValuePattern).
-    pub fn locate(&self, key: FieldKey, spans: &[(usize, usize)]) -> Option<Located> {
+    ///
+    /// `text` é o texto verificado (para achar as palavras na leitura da
+    /// tela); com `ocr`, quando o app não dá as posições, lê a imagem do
+    /// próprio campo (só ela, só na memória) para achar onde cada palavra
+    /// está.
+    pub fn locate(
+        &self,
+        key: FieldKey,
+        spans: &[(usize, usize)],
+        text: &str,
+        ocr: bool,
+    ) -> Option<Located> {
         #[cfg(windows)]
         {
-            self.inner.locate(key, spans)
+            self.inner.locate(key, spans, text, ocr)
         }
         #[cfg(not(windows))]
         {
-            let _ = (key, spans);
+            let _ = (key, spans, text, ocr);
             None
         }
     }
@@ -323,6 +334,131 @@ pub fn rects_from_char_positions(
         i = j;
     }
     out
+}
+
+/// Palavra lida na imagem do campo (OCR), com o retângulo na tela.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OcrWord {
+    pub text: String,
+    pub rect: Rect,
+}
+
+/// Palavras do texto: início e tamanho (UTF-16) e a forma normalizada.
+fn words_utf16(text: &str) -> Vec<(usize, usize, String)> {
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    let mut cur: Option<(usize, String)> = None;
+    for c in text.chars() {
+        if c.is_alphanumeric() {
+            match &mut cur {
+                Some((_, w)) => w.extend(c.to_lowercase()),
+                None => cur = Some((pos, c.to_lowercase().collect())),
+            }
+        } else if let Some((start, w)) = cur.take() {
+            out.push((start, pos - start, w));
+        }
+        pos += c.len_utf16();
+    }
+    if let Some((start, w)) = cur {
+        out.push((start, pos - start, w));
+    }
+    out
+}
+
+/// Forma normalizada de uma palavra da leitura da tela (sem pontuação nas
+/// pontas, minúscula).
+fn normalize(word: &str) -> String {
+    word.trim_matches(|c: char| !c.is_alphanumeric())
+        .chars()
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Semelhança entre duas palavras (1 = iguais, 0 = nada a ver), pela
+/// distância de edição: o OCR às vezes troca uma letra.
+fn similarity(a: &str, b: &str) -> f64 {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let longest = a.len().max(b.len());
+    if longest == 0 {
+        return 1.0;
+    }
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            let next = (row[j + 1] + 1).min(row[j] + 1).min(prev + cost);
+            prev = row[j + 1];
+            row[j + 1] = next;
+        }
+    }
+    1.0 - row[b.len()] as f64 / longest as f64
+}
+
+/// Acha cada trecho `spans` do texto nas palavras lidas da tela. Cada
+/// palavra do trecho é procurada pelo texto dela e pelas vizinhas (a mesma
+/// palavra pode aparecer várias vezes); a ordem no texto desempata. Devolve
+/// os retângulos de cada trecho, um por linha (vazio se não achou).
+pub fn match_ocr(text: &str, spans: &[(usize, usize)], ocr: &[OcrWord]) -> Vec<Vec<Rect>> {
+    let tokens = words_utf16(text);
+    let seen: Vec<String> = ocr.iter().map(|w| normalize(&w.text)).collect();
+    let sim_at = |t: Option<&(usize, usize, String)>, o: Option<&String>| match (t, o) {
+        (Some(t), Some(o)) => similarity(&t.2, o),
+        _ => 0.0,
+    };
+    spans
+        .iter()
+        .map(|&(start, len)| {
+            let end = start + len;
+            let covered: Vec<usize> = (0..tokens.len())
+                .filter(|&i| tokens[i].0 < end && tokens[i].0 + tokens[i].1 > start)
+                .collect();
+            let Some(&k) = covered.first() else {
+                return Vec::new();
+            };
+            let expected = k as f64 * seen.len() as f64 / tokens.len().max(1) as f64;
+            let mut best: Option<(f64, usize)> = None;
+            for j in 0..seen.len() {
+                let own = sim_at(tokens.get(k), seen.get(j));
+                if own < 0.5 {
+                    continue;
+                }
+                let before = if k > 0 && j > 0 {
+                    sim_at(tokens.get(k - 1), seen.get(j - 1))
+                } else {
+                    0.0
+                };
+                let after = sim_at(tokens.get(k + 1), seen.get(j + 1));
+                let distance = (j as f64 - expected).abs() / seen.len().max(1) as f64;
+                let score = own * 2.0 + before + after - distance;
+                if best.is_none_or(|(b, _)| score > b) {
+                    best = Some((score, j));
+                }
+            }
+            let Some((_, j)) = best else {
+                return Vec::new();
+            };
+            // Um retângulo por linha, juntando as palavras do trecho.
+            let mut lines: Vec<Rect> = Vec::new();
+            for w in ocr.iter().skip(j).take(covered.len()) {
+                let r = w.rect;
+                match lines.last_mut() {
+                    Some(l) if (r.top - l.top).abs() < l.height.max(1) / 2 + 1 => {
+                        let right = (l.left + l.width).max(r.left + r.width);
+                        let bottom = (l.top + l.height).max(r.top + r.height);
+                        l.left = l.left.min(r.left);
+                        l.top = l.top.min(r.top);
+                        l.width = right - l.left;
+                        l.height = bottom - l.top;
+                    }
+                    _ => lines.push(r),
+                }
+            }
+            lines
+        })
+        .collect()
 }
 
 /// Índice do trecho (início e tamanho) em que o cursor está, incluindo as
@@ -646,5 +782,57 @@ mod tests {
         // Um caractere só, sem o seguinte: meia linha.
         let r = rects_from_char_positions(&[Some((0, 0))], None, 20);
         assert_eq!(r[0].width, 10);
+    }
+
+    fn ow(text: &str, left: i32, top: i32) -> OcrWord {
+        OcrWord {
+            text: text.into(),
+            rect: Rect {
+                left,
+                top,
+                width: text.len() as i32 * 10,
+                height: 20,
+            },
+        }
+    }
+
+    #[test]
+    fn ocr_words_are_matched_by_text_and_neighbours() {
+        let text = "eu estou escrevendo erado e erado de novo";
+        let ocr = vec![
+            ow("eu", 0, 0),
+            ow("estou", 30, 0),
+            ow("escrevendo", 90, 0),
+            ow("erado", 200, 0),
+            ow("e", 260, 0),
+            // O OCR leu a segunda ocorrência com uma letra trocada.
+            ow("erad0", 0, 30),
+            ow("de", 60, 30),
+            ow("novo,", 90, 30),
+        ];
+        // Primeiro "erado" (offset 20) e o segundo (offset 28).
+        let r = match_ocr(text, &[(20, 5), (28, 5)], &ocr);
+        assert_eq!(r[0][0].left, 200);
+        assert_eq!(r[1][0].top, 30);
+        // Trecho de duas palavras numa linha: um retângulo só.
+        let r = match_ocr(text, &[(3, 16)], &ocr);
+        assert_eq!(
+            r[0],
+            vec![Rect {
+                left: 30,
+                top: 0,
+                width: 160,
+                height: 20
+            }]
+        );
+        // Palavra que não está na imagem (rolada para fora): vazio.
+        let r = match_ocr("algo xyzabc", &[(5, 6)], &ocr);
+        assert!(r[0].is_empty());
+    }
+
+    #[test]
+    fn similarity_tolerates_one_wrong_letter() {
+        assert!(similarity("erado", "erad0") >= 0.8);
+        assert!(similarity("casa", "mesa") < 0.6);
     }
 }
