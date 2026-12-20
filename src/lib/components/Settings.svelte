@@ -76,6 +76,7 @@
         draft = structuredClone(v.settings);
         // Configuração antiga, sem a aparência das marcas.
         draft.monitor.underline = { ...defaultStyles(), ...(draft.monitor.underline ?? {}) };
+        draft.monitor.ocr ??= true;
         // Mostra logo os problemas do registro feito ao abrir o app.
         check = v.status;
       })
@@ -288,6 +289,15 @@
     <p class="help after">
       Já vêm os gerenciadores de senhas. Para achar o nome de um app, abra-o com o modo de teste
       ligado: o nome aparece na aba Corrigir (ex.: <code>WhatsApp.exe</code>, <code>chrome.exe</code>).
+    </p>
+    <label class="toggle spaced">
+      <input type="checkbox" bind:checked={draft.monitor.ocr} onchange={() => (saved = null)} />
+      Ler a imagem do campo (OCR) quando o app não informar onde estão as palavras
+    </label>
+    <p class="help after">
+      Alguns apps deixam ler o texto mas não dizem onde cada palavra está na tela. Com esta opção, o
+      app tira uma foto só do campo em que você escreve, lê as palavras com o OCR do próprio Windows
+      (offline) e descarta a imagem na hora. Nada é salvo. As janelas do Dicionário ficam fora da foto.
     </p>
     <h3 class="sub">Aparência das marcas</h3>
     <p class="help">

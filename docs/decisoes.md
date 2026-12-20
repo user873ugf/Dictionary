@@ -88,6 +88,15 @@ Observações:
 - Foco fora do campo: o leitor guarda a referência ao último campo lido (nunca o texto) e continua
   medindo as posições por ela. As marcas ficam enquanto o campo está na tela com o mesmo texto;
   trechos cobertos por outra janela (`WindowFromPoint`) saem.
+- OCR só como reserva das posições, nunca como fonte do texto: o texto continua vindo da UI
+  Automation, e a imagem é só do retângulo do campo, ampliada 2x (o OCR do Windows lê mal letras
+  pequenas), lida com `Windows.Media.Ocr` (offline) e descartada. As palavras lidas valem 0,8 s
+  enquanto o texto e o retângulo não mudam. Cada palavra errada é achada pelo texto e pelas vizinhas
+  (a mesma palavra pode aparecer várias vezes), com tolerância a uma letra trocada pelo OCR. As
+  janelas do app usam `WDA_EXCLUDEFROMCAPTURE`, para o sublinhado não aparecer na foto.
+- Ler o texto pela imagem nos apps que não dão o texto ficou de fora: o elemento em foco nesses
+  apps costuma ser a janela inteira (histórico de conversa, páginas), e a foto pegaria muito mais do
+  que o campo em que o usuário escreve.
 - A janela em primeiro plano decide se o foco está no próprio Dicionário (pelo processo): o WebView2
   roda em outro processo (`msedgewebview2.exe`), e o elemento em foco sozinho não dizia isso. Com o
   foco no Dicionário (no balão, por exemplo) o sublinhado sai, mas os erros ficam guardados e voltam

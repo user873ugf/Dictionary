@@ -416,7 +416,8 @@ fn record_errors(
 
 /// Atualiza o sublinhado e o balão do campo verificado.
 fn refresh_marks(app: &AppHandle, reader: &Reader, shown: &mut Shown) {
-    let Some(located) = reader.locate(shown.key, &shown.spans) else {
+    let ocr = monitor_settings(app).ocr;
+    let Some(located) = reader.locate(shown.key, &shown.spans, &shown.text, ocr) else {
         // Uma resposta perdida não apaga a marca: só várias seguidas.
         shown.misses = shown.misses.saturating_add(1);
         if shown.misses < MAX_MISSES {

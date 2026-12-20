@@ -5,8 +5,15 @@
 
 use std::hash::{Hash, Hasher};
 
+use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
+use windows::Media::Ocr::OcrEngine;
+use windows::Security::Cryptography::CryptographicBuffer;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, POINT, WPARAM};
-use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, ClientToScreen, CreateCompatibleBitmap,
+    CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, HALFTONE,
+    ReleaseDC, SRCCOPY, SelectObject, SetStretchBltMode, StretchBlt,
+};
 use windows::Win32::System::Com::SAFEARRAY;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
@@ -30,14 +37,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GUITHREADINFO, GWL_EXSTYLE, GetAncestor, GetClassNameW, GetForegroundWindow,
     GetGUIThreadInfo, GetWindowLongPtrW, GetWindowThreadProcessId, HWND_TOPMOST, IsIconic,
     IsWindowVisible, SMTO_ABORTIFHUNG, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SendMessageTimeoutW, SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WindowFromPoint,
+    SWP_NOSIZE, SendMessageTimeoutW, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, WDA_EXCLUDEFROMCAPTURE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WindowFromPoint,
 };
 use windows::core::{Interface, PWSTR};
 
 use crate::{
-    AppInfo, Field, FieldKey, Focus, Located, Policy, Rect, Skip, is_excluded, is_sensitive_name,
-    rects_from_char_positions, rects_from_doubles,
+    AppInfo, Field, FieldKey, Focus, Located, OcrWord, Policy, Rect, Skip, is_excluded,
+    is_sensitive_name, match_ocr, rects_from_char_positions, rects_from_doubles,
 };
 
 /// Tempo máximo de espera por apps que não respondem, em ms.
@@ -49,7 +56,18 @@ pub(crate) struct Reader {
     /// Último campo lido, para as marcas ficarem quando o foco sai dele
     /// (só a referência ao campo, nunca o texto).
     kept: std::cell::RefCell<Option<Kept>>,
+    /// Leitor de imagem do Windows (OCR), criado na primeira vez.
+    engine: std::cell::RefCell<Option<OcrEngine>>,
+    /// Última leitura da imagem do campo: hash do texto, retângulo, hora e
+    /// as palavras (sem a imagem, que é descartada na hora).
+    ocr: std::cell::RefCell<Option<OcrCache>>,
 }
+
+/// Hash do texto, retângulo do campo, hora da leitura e palavras lidas.
+type OcrCache = (u64, Rect, std::time::Instant, Vec<OcrWord>);
+
+/// Tempo em que a leitura da imagem do campo vale (rolagem, janela movida).
+const OCR_TTL: std::time::Duration = std::time::Duration::from_millis(800);
 
 struct Kept {
     key: FieldKey,
@@ -94,6 +112,8 @@ impl Reader {
             automation,
             com,
             kept: std::cell::RefCell::new(None),
+            engine: std::cell::RefCell::new(None),
+            ocr: std::cell::RefCell::new(None),
         })
     }
 
@@ -196,7 +216,13 @@ impl Reader {
         }
     }
 
-    pub(crate) fn locate(&self, key: FieldKey, spans: &[(usize, usize)]) -> Option<Located> {
+    pub(crate) fn locate(
+        &self,
+        key: FieldKey,
+        spans: &[(usize, usize)],
+        text: &str,
+        ocr: bool,
+    ) -> Option<Located> {
         unsafe {
             // O campo em foco, ou o último lido (o usuário clicou fora dele).
             let focused = self
@@ -212,7 +238,7 @@ impl Reader {
                     (k.element.clone(), Some(k.root))
                 }
             };
-            let mut located = self.locate_in(&element, spans)?;
+            let mut located = self.locate_in(&element, spans, text, ocr)?;
             // Trechos cobertos por outra janela (um menu, outro app) saem.
             if let Some(root) = root {
                 for rects in &mut located.rects {
@@ -235,6 +261,8 @@ impl Reader {
         &self,
         element: &IUIAutomationElement,
         spans: &[(usize, usize)],
+        text: &str,
+        ocr: bool,
     ) -> Option<Located> {
         unsafe {
             let by_pattern = text_pattern_locate(element, spans);
@@ -247,10 +275,154 @@ impl Reader {
             // Campos Edit clássicos do Windows (Bloco de Notas antigo, muitos
             // formulários) às vezes não dão as posições pela UI Automation:
             // pergunta direto ao campo, que responde com mensagens simples.
-            let hwnd = element.CurrentNativeWindowHandle().ok()?;
-            edit_locate(hwnd, spans).or(by_pattern)
+            if let Ok(hwnd) = element.CurrentNativeWindowHandle()
+                && let Some(located) = edit_locate(hwnd, spans)
+                && located.rects.iter().any(|r| !r.is_empty())
+            {
+                return Some(located);
+            }
+            // Último recurso: ler a imagem do próprio campo (OCR) e achar as
+            // palavras do texto nela.
+            if ocr && !text.trim().is_empty() {
+                let r = element.CurrentBoundingRectangle().ok()?;
+                let bounds = Rect {
+                    left: r.left,
+                    top: r.top,
+                    width: r.right - r.left,
+                    height: r.bottom - r.top,
+                };
+                let words = self.ocr_words(crate::text_hash(text), bounds)?;
+                return Some(Located {
+                    rects: match_ocr(text, spans, &words),
+                    caret: by_pattern.and_then(|l| l.caret),
+                });
+            }
+            by_pattern
         }
     }
+
+    /// Palavras lidas na imagem do campo, reaproveitando a última leitura
+    /// enquanto o texto e o lugar não mudam (por pouco tempo, por causa da
+    /// rolagem).
+    fn ocr_words(&self, hash: u64, bounds: Rect) -> Option<Vec<OcrWord>> {
+        if bounds.width <= 0 || bounds.height <= 0 {
+            return None;
+        }
+        if let Some((h, b, at, words)) = self.ocr.borrow().as_ref()
+            && *h == hash
+            && *b == bounds
+            && at.elapsed() < OCR_TTL
+        {
+            return Some(words.clone());
+        }
+        if self.engine.borrow().is_none() {
+            let engine = OcrEngine::TryCreateFromUserProfileLanguages().ok()?;
+            *self.engine.borrow_mut() = Some(engine);
+        }
+        let words = {
+            let engine = self.engine.borrow();
+            recognize(engine.as_ref()?, bounds)?
+        };
+        *self.ocr.borrow_mut() = Some((hash, bounds, std::time::Instant::now(), words.clone()));
+        Some(words)
+    }
+}
+
+/// Copia a área `bounds` da tela (pixels físicos) em BGRA, ampliada
+/// `scale` vezes (o OCR lê melhor letras maiores). A imagem fica só na
+/// memória e é descartada pelo chamador.
+unsafe fn capture(bounds: Rect, scale: i32) -> Option<(Vec<u8>, i32, i32)> {
+    unsafe {
+        let (w, h) = (bounds.width * scale, bounds.height * scale);
+        let screen = GetDC(None);
+        if screen.is_invalid() {
+            return None;
+        }
+        let mem = CreateCompatibleDC(Some(screen));
+        let bitmap = CreateCompatibleBitmap(screen, w, h);
+        let old = SelectObject(mem, bitmap.into());
+        SetStretchBltMode(mem, HALFTONE);
+        let copied = StretchBlt(
+            mem,
+            0,
+            0,
+            w,
+            h,
+            Some(screen),
+            bounds.left,
+            bounds.top,
+            bounds.width,
+            bounds.height,
+            SRCCOPY,
+        )
+        .as_bool();
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                // Negativa: linhas de cima para baixo.
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        let lines = GetDIBits(
+            mem,
+            bitmap,
+            0,
+            h as u32,
+            Some(pixels.as_mut_ptr().cast()),
+            &mut info,
+            DIB_RGB_COLORS,
+        );
+        SelectObject(mem, old);
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        if !copied || lines == 0 {
+            return None;
+        }
+        for px in pixels.chunks_exact_mut(4) {
+            px[3] = 255;
+        }
+        Some((pixels, w, h))
+    }
+}
+
+/// Lê as palavras da área `bounds` da tela com o OCR do Windows (offline).
+fn recognize(engine: &OcrEngine, bounds: Rect) -> Option<Vec<OcrWord>> {
+    let max = OcrEngine::MaxImageDimension().unwrap_or(2600) as i32;
+    let largest = bounds.width.max(bounds.height);
+    if largest > max {
+        return None;
+    }
+    let scale = if largest * 2 <= max { 2 } else { 1 };
+    let (pixels, w, h) = unsafe { capture(bounds, scale)? };
+    let buffer = CryptographicBuffer::CreateFromByteArray(&pixels).ok()?;
+    drop(pixels);
+    let bitmap =
+        SoftwareBitmap::CreateCopyFromBuffer(&buffer, BitmapPixelFormat::Bgra8, w, h).ok()?;
+    let result = engine.RecognizeAsync(&bitmap).ok()?.join().ok()?;
+    let mut words = Vec::new();
+    for line in result.Lines().ok()? {
+        for word in line.Words().ok()? {
+            let r = word.BoundingRect().ok()?;
+            words.push(OcrWord {
+                text: word.Text().ok()?.to_string(),
+                rect: Rect {
+                    left: bounds.left + (r.X / scale as f32).round() as i32,
+                    top: bounds.top + (r.Y / scale as f32).round() as i32,
+                    width: (r.Width / scale as f32).round() as i32,
+                    height: (r.Height / scale as f32).round() as i32,
+                },
+            });
+        }
+    }
+    Some(words)
 }
 
 /// Texto do campo (TextPattern ou ValuePattern), só para comparar.
@@ -661,6 +833,9 @@ pub(crate) fn show_without_focus(hwnd: isize) {
         if wanted != ex {
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted);
         }
+        // As janelas do app (sublinhado, selo, balão) ficam fora das
+        // capturas de tela, para não atrapalhar a leitura da imagem do campo.
+        let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         let _ = SetWindowPos(
             hwnd,

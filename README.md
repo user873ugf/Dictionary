@@ -366,9 +366,15 @@ Segurança:
 - **Pausar corretor global**, no menu da bandeja (ou o botão na aba Corrigir), para tudo na hora e
   tira o sublinhado.
 
+- **Leitura da imagem do campo (OCR):** quando o app dá o texto mas não diz onde cada palavra está,
+  o app tira uma foto só do campo em que você escreve, lê as palavras com o OCR do Windows (offline),
+  acha nelas as palavras erradas e descarta a imagem na hora. As janelas do Dicionário ficam fora da
+  foto. Dá para desligar em Configurações.
+
 Limites: apps que não expõem o texto ao Windows (alguns em Electron, jogos, terminais) aparecem no
 aba Corrigir como "este app não expõe o texto". Campos que dão o texto mas não as posições (só
-ValuePattern) são verificados e vão para o histórico, mas sem sublinhado. Campos com mais de 10 mil
+ValuePattern) são verificados e sublinhados pela leitura da imagem (OCR), que pode errar a posição
+de palavras repetidas ou com letras muito pequenas. Campos com mais de 10 mil
 caracteres (um documento inteiro do Word) ficam de fora por enquanto. No Linux e no macOS a opção
 não faz nada.
 

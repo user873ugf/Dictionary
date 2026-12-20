@@ -239,6 +239,9 @@ pub struct MonitorSettings {
     pub idle_ms: u64,
     /// Aparência das marcas na tela, por tipo de erro.
     pub underline: UnderlineStyles,
+    /// Ler a imagem do campo (OCR do Windows) para achar as palavras quando
+    /// o app não informa a posição delas.
+    pub ocr: bool,
 }
 
 /// Pausa curta antes de verificar (tempo real: marca enquanto o usuário
@@ -257,6 +260,7 @@ impl Default for MonitorSettings {
                 .collect(),
             idle_ms: REALTIME_IDLE_MS,
             underline: UnderlineStyles::default(),
+            ocr: true,
         }
     }
 }
