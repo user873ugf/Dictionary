@@ -1,10 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissões da janela principal e do popup",
+  "description": "Permissões da janela principal, do popup e do sublinhado e balão do corretor global",
   "windows": [
     "main",
-    "popup"
+    "popup",
+    "overlay",
+    "balloon"
   ],
   "permissions": [
     "core:default",

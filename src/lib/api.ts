@@ -372,7 +372,7 @@ export function translatorStatus(): Promise<TranslatorStatus> {
 export type ItemKind = "word" | "sentence";
 /** Tipo de evento do histórico. */
 export type HistoryKind = "lookup" | "translation" | "correction";
-export type Origin = "popup" | "main" | "translate_tab" | "file" | "checker";
+export type Origin = "popup" | "main" | "translate_tab" | "file" | "checker" | "global";
 
 /** Um texto do histórico: a ocorrência mais recente e quantas vezes apareceu. */
 export interface HistoryItem {

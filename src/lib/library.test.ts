@@ -88,6 +88,7 @@ describe("rótulos e períodos", () => {
   it("traduz tipos, origens e categorias", () => {
     expect(historyKindLabel("lookup")).toBe("Dicionário");
     expect(originLabel("translate_tab")).toBe("Traduzir");
+    expect(originLabel("global")).toBe("PC inteiro");
     expect(errorCategoryLabel("confused_words")).toBe("Palavras confundidas");
     expect(errorCategoryLabel(null)).toBe("Outros");
   });
