@@ -207,8 +207,9 @@ impl Reader {
 /// Converte a lista de `double` da UI Automation (x, y, largura, altura, …)
 /// em retângulos, sem os vazios.
 pub fn rects_from_doubles(values: &[f64]) -> Vec<Rect> {
-    values
-        .chunks_exact(4)
+    let (chunks, _) = values.as_chunks::<4>();
+    chunks
+        .iter()
         .map(|c| Rect {
             left: c[0].round() as i32,
             top: c[1].round() as i32,
