@@ -196,12 +196,19 @@ pub struct MarksPayload {
 /// Mostra a janela sem tirar o foco do app em que o usuário digita. Sem
 /// isso, o Windows ativa a janela nova, o campo perde o foco e o
 /// sublinhado some logo em seguida.
+///
+/// A janela é mostrada direto pelo Windows (sem o `show()` do Tauri, que
+/// ativa a janela), então o conteúdo do WebView2 também precisa ser ligado
+/// aqui: o `hide()` do Tauri o desliga, e sem isso a janela aparece vazia.
 fn show_quietly<R: Runtime>(w: &WebviewWindow<R>) {
     #[cfg(windows)]
-    if let Ok(hwnd) = w.hwnd()
-        && focus_text::show_without_focus(hwnd.0 as isize)
-    {
-        return;
+    if let Ok(hwnd) = w.hwnd() {
+        let _ = w.with_webview(|webview| unsafe {
+            let _ = webview.controller().SetIsVisible(true);
+        });
+        if focus_text::show_without_focus(hwnd.0 as isize) {
+            return;
+        }
     }
     let _ = w.show();
 }

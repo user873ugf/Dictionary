@@ -285,6 +285,9 @@ fn record_errors(
 fn refresh_marks(app: &AppHandle, reader: &Reader, shown: &mut Shown) {
     let Some(located) = reader.locate(shown.key, &shown.spans) else {
         // Campo sem posições (só ValuePattern): sem sublinhado.
+        if shown.positions {
+            eprintln!("corretor global: o app não deu a posição das palavras");
+        }
         shown.positions = false;
         if shown.marks.take().is_some() {
             overlay::hide_marks(app);
@@ -300,6 +303,19 @@ fn refresh_marks(app: &AppHandle, reader: &Reader, shown: &mut Shown) {
         .collect();
     let layout = overlay::layout(shown.bounds, &spans);
     if layout != shown.marks {
+        // Diagnóstico no terminal (só contagens e posições, sem o texto).
+        match &layout {
+            Some((area, marks)) => eprintln!(
+                "corretor global: {} de {} erros sublinhados, camada em {area:?}",
+                marks.len(),
+                shown.issues.len()
+            ),
+            None => eprintln!(
+                "corretor global: {} erros, nenhum visível no campo {:?}",
+                shown.issues.len(),
+                shown.bounds
+            ),
+        }
         match &layout {
             Some((area, marks)) => overlay::show_marks(app, *area, marks),
             None => overlay::hide_marks(app),

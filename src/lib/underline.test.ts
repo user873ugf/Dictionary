@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   cssText,
   defaultStyles,
+  inlineMarkCss,
   markLayers,
   rgba,
   styleFor,
@@ -76,5 +77,16 @@ describe("underline", () => {
     expect(w.width).toBe(8);
     expect(w.height).toBe(8);
     expect(decodeURIComponent(w.url)).toContain("stroke='#e53935'");
+  });
+});
+
+describe("inlineMarkCss", () => {
+  it("maps the line style to text-decoration", () => {
+    const css = inlineMarkCss(styleFor(null, "spelling"));
+    expect(css["text-decoration-style"]).toBe("solid");
+    expect(css["text-decoration-thickness"]).toBe("3px");
+    expect(css.background).toBe("rgba(229, 57, 53, 0.15)");
+    expect(inlineMarkCss({ ...styleFor(null, "spelling"), line: "wavy" })["text-decoration-style"]).toBe("wavy");
+    expect(inlineMarkCss({ ...styleFor(null, "spelling"), visible: false })).toEqual({});
   });
 });

@@ -207,3 +207,25 @@ export function cssText(css: Record<string, string>): string {
     .map(([k, v]) => `${k}: ${v}`)
     .join("; ");
 }
+
+/**
+ * Estilo de um erro dentro de um texto (a caixa da aba Corrigir), com
+ * `text-decoration` em vez de camadas: a linha acompanha a quebra de linha.
+ */
+export function inlineMarkCss(style: MarkStyle): Record<string, string> {
+  if (!style.visible) return {};
+  const css: Record<string, string> = {};
+  if (style.background && style.background_opacity > 0) {
+    css.background = rgba(style.color, style.background_opacity);
+    css["border-radius"] = "2px";
+  }
+  if (style.line !== "none") {
+    css["text-decoration-line"] = "underline";
+    css["text-decoration-style"] = style.line === "straight" ? "solid" : style.line;
+    css["text-decoration-color"] = rgba(style.color, style.line_opacity);
+    css["text-decoration-thickness"] = `${style.thickness}px`;
+    css["text-decoration-skip-ink"] = "none";
+    css["text-underline-offset"] = "3px";
+  }
+  return css;
+}

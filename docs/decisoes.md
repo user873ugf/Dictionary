@@ -67,6 +67,9 @@ Observações:
   digita continua com o foco, e o corretor continua lendo o mesmo campo. No Windows elas abrem com
   `WS_EX_NOACTIVATE` e `SW_SHOWNOACTIVATE`: um `show()` comum ativava a camada, o campo perdia o foco,
   a leitura seguinte não achava campo e o sublinhado sumia logo depois de aparecer.
+- Mostrar a janela direto pelo Windows não liga o conteúdo do WebView2: ele nasce desligado (janela
+  criada invisível) e o `hide()` do Tauri o desliga de novo. Sem `SetIsVisible(true)` no controlador,
+  a camada aparecia vazia, e o sublinhado não aparecia mesmo com as posições certas.
 - A janela em primeiro plano decide se o foco está no próprio Dicionário (pelo processo): o WebView2
   roda em outro processo (`msedgewebview2.exe`), e o elemento em foco sozinho não dizia isso. Com o
   foco no Dicionário (no balão, por exemplo) o sublinhado sai, mas os erros ficam guardados e voltam

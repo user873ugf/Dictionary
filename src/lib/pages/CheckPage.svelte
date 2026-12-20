@@ -8,6 +8,8 @@
   import LanguageSpans from "../components/LanguageSpans.svelte";
   import MonitorPanel from "../components/MonitorPanel.svelte";
   import { formatMillis } from "../format";
+  import { getSettings } from "../api";
+  import { cssText, defaultStyles, inlineMarkCss, styleFor, type UnderlineStyles } from "../underline";
   import {
     CATEGORIES,
     countByCategory,
@@ -18,6 +20,7 @@
     grammarStart,
     grammarUninstall,
     languageLabel,
+    segments,
     type Category,
   } from "../grammar";
 
@@ -44,6 +47,25 @@
   const visible = (i: { category: Category }) => !hidden.has(i.category);
   const counts = $derived(countByCategory(session.issues));
   const shownCount = $derived(session.issues.filter(visible).length);
+
+  // Marcas dentro da própria caixa de texto, com a aparência escolhida em
+  // Configurações (a mesma do corretor no PC inteiro).
+  let markStyles = $state<UnderlineStyles>(defaultStyles());
+  void getSettings()
+    .then((v) => {
+      if (v.settings.monitor.underline) markStyles = v.settings.monitor.underline;
+    })
+    .catch(() => {});
+  const inlineSegments = $derived(
+    session.stale || session.checkedText === null ? [] : segments(session.text, session.issues, visible),
+  );
+  let backdrop = $state<HTMLDivElement | null>(null);
+  function syncScroll() {
+    if (backdrop && textarea) {
+      backdrop.scrollTop = textarea.scrollTop;
+      backdrop.scrollLeft = textarea.scrollLeft;
+    }
+  }
 
   /** Português e inglês primeiro; o resto em ordem alfabética. */
   const languages = $derived.by(() => {
@@ -188,15 +210,26 @@
     <button type="button" class="primary" onclick={() => grammarInstall()}>Baixar o corretor</button>
   </section>
 {:else}
-  <textarea
-    bind:this={textarea}
-    bind:value={session.text}
-    {oninput}
-    {onkeydown}
-    rows="8"
-    placeholder="Escreva ou cole um texto e aperte Verificar (Ctrl+Enter)."
-    spellcheck="false"
-  ></textarea>
+  <div class="editor">
+    <div class="backdrop" bind:this={backdrop} aria-hidden="true">
+      {#each inlineSegments as seg (seg.start)}
+        {#if seg.issue === null}{seg.text}{:else}<mark
+            style={cssText(inlineMarkCss(styleFor(markStyles, session.issues[seg.issue].category)))}
+            >{seg.text}</mark
+          >{/if}
+      {/each}{"\n"}
+    </div>
+    <textarea
+      bind:this={textarea}
+      bind:value={session.text}
+      {oninput}
+      {onkeydown}
+      onscroll={syncScroll}
+      rows="8"
+      placeholder="Escreva ou cole um texto e aperte Verificar (Ctrl+Enter)."
+      spellcheck="false"
+    ></textarea>
+  </div>
 
   <div class="toolbar">
     <button
@@ -375,6 +408,32 @@
     resize: vertical;
     line-height: 1.5;
     padding: 0.6rem 0.75rem;
+    position: relative;
+    display: block;
+    scrollbar-gutter: stable;
+  }
+  .editor {
+    position: relative;
+  }
+  /* Cópia do texto atrás da caixa, com as letras invisíveis e só as marcas
+     visíveis; a caixa por cima é transparente. */
+  .backdrop {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    box-sizing: border-box;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid transparent;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    color: transparent;
+    pointer-events: none;
+    scrollbar-gutter: stable;
+  }
+  .backdrop mark {
+    color: transparent;
+    background: none;
   }
   textarea:focus,
   input:focus,

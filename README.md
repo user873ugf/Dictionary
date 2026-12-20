@@ -331,7 +331,8 @@ modo estrito: frase curta sem contexto não é marcada.
   sublinhado some até a próxima verificação.
 - **Aparência:** em Configurações › Corretor no PC inteiro › Aparência das marcas, cada tipo de erro
   tem cor, linha (reta, ondulada, pontilhada, tracejada, dupla ou nenhuma), espessura, opacidade da
-  linha, fundo e opacidade do fundo, com prévia. Desmarque um tipo para não mostrá-lo na tela.
+  linha, fundo e opacidade do fundo, com prévia. Desmarque um tipo para não mostrá-lo na tela. A
+  caixa de texto da aba Corrigir usa a mesma aparência para marcar os erros dentro dela.
 - **Balão:** clique numa palavra sublinhada (o cursor de texto parado dentro dela) e abre um balão
   com o tipo de erro, a explicação, a regra e as correções. Clicar numa correção a copia; o texto no
   app continua como está. Também tem "Ver no dicionário", "Adicionar ao dicionário pessoal" (erros
