@@ -2,6 +2,7 @@
   // Balão do corretor no PC inteiro: explica o erro em que o usuário clicou.
   // Não corrige nada no app; dá a correção para copiar, o link para o verbete
   // e as ações do dicionário pessoal.
+  import { tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { openSearch } from "./lib/api";
@@ -50,6 +51,20 @@
     return issue.error.trim();
   });
 
+  // O balão abre com a altura do conteúdo, sem precisar rolar.
+  let article = $state<HTMLElement | null>(null);
+  $effect(() => {
+    void issue;
+    void copied;
+    void tick().then(() => {
+      // A altura do texto mais a borda colorida de cima.
+      if (article)
+        void invoke("balloon_fit", {
+          height: article.scrollHeight + article.offsetHeight - article.clientHeight,
+        });
+    });
+  });
+
   function close() {
     void invoke("balloon_hide");
   }
@@ -78,7 +93,7 @@
 </script>
 
 {#if issue && cat}
-  <article style:--c={cat.color}>
+  <article bind:this={article} style:--c={cat.color}>
     <header>
       <span class="tag">{cat.label}</span>
       <span class="lang">{languageLabel(issue.language)}</span>
@@ -122,7 +137,7 @@
 
 <style>
   article {
-    height: 100vh;
+    max-height: 100vh;
     overflow: auto;
     padding: 0.7rem 0.9rem;
     border-top: 4px solid var(--c);

@@ -238,6 +238,21 @@ pub fn show_without_focus(hwnd: isize) -> bool {
     }
 }
 
+/// Esconde uma janela mostrada com [`show_without_focus`]. Nos outros
+/// sistemas não faz nada (devolve `false`).
+pub fn hide_window(hwnd: isize) -> bool {
+    #[cfg(windows)]
+    {
+        windows::hide_window(hwnd);
+        true
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = hwnd;
+        false
+    }
+}
+
 /// Converte a lista de `double` da UI Automation (x, y, largura, altura, …)
 /// em retângulos, sem os vazios.
 pub fn rects_from_doubles(values: &[f64]) -> Vec<Rect> {

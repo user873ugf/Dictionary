@@ -368,6 +368,7 @@ pub fn run() {
             overlay::overlay_marks,
             overlay::balloon_issue,
             overlay::badge_count,
+            overlay::balloon_fit,
             overlay::badge_open,
             mcp::mcp_status,
             mcp::mcp_add_to_claude,

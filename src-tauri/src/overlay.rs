@@ -46,6 +46,9 @@ const BADGE_MARGIN: f64 = 6.0;
 pub struct OverlayState {
     marks: std::sync::Mutex<Vec<Mark>>,
     balloon: std::sync::Mutex<Option<BalloonIssue>>,
+    /// Trecho (ou selo) ao lado do qual o balão abriu, para reposicioná-lo
+    /// quando ele muda de altura.
+    balloon_anchor: std::sync::Mutex<Option<Rect>>,
     badge: std::sync::Mutex<Option<BadgeCount>>,
 }
 
@@ -233,6 +236,17 @@ fn show_quietly<R: Runtime>(w: &WebviewWindow<R>) {
     let _ = w.show();
 }
 
+/// Esconde uma janela mostrada por [`show_quietly`]: pelo Windows (o
+/// `hide()` do Tauri não sabe que ela está aberta) e pelo Tauri, que desliga
+/// o conteúdo do WebView2.
+fn hide_quietly<R: Runtime>(w: &WebviewWindow<R>) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = w.hwnd() {
+        focus_text::hide_window(hwnd.0 as isize);
+    }
+    let _ = w.hide();
+}
+
 pub fn hide_marks<R: Runtime>(app: &AppHandle<R>) {
     if let Some(w) = app.get_webview_window(OVERLAY)
         && w.is_visible().unwrap_or(false)
@@ -245,7 +259,7 @@ pub fn hide_marks<R: Runtime>(app: &AppHandle<R>) {
                 styles: crate::monitor::underline_styles(app),
             },
         );
-        let _ = w.hide();
+        hide_quietly(&w);
     }
 }
 
@@ -327,7 +341,7 @@ pub fn hide_badge<R: Runtime>(app: &AppHandle<R>) {
     if let Some(w) = app.get_webview_window(BADGE)
         && w.is_visible().unwrap_or(false)
     {
-        let _ = w.hide();
+        hide_quietly(&w);
     }
 }
 
@@ -347,6 +361,9 @@ pub fn show_balloon<R: Runtime>(
         let (x, y) = balloon_position(word, size, work);
         let _ = w.set_size(PhysicalSize::new(size.0 as u32, size.1 as u32));
         let _ = w.set_position(PhysicalPosition::new(x, y));
+    }
+    if let Some(st) = app.try_state::<OverlayState>() {
+        *st.balloon_anchor.lock().unwrap() = Some(word);
     }
     let issues: Vec<_> = issues
         .iter()
@@ -369,7 +386,7 @@ pub fn hide_balloon<R: Runtime>(app: &AppHandle<R>) {
     if let Some(w) = app.get_webview_window(BALLOON)
         && w.is_visible().unwrap_or(false)
     {
-        let _ = w.hide();
+        hide_quietly(&w);
     }
 }
 
@@ -392,6 +409,35 @@ pub fn overlay_marks(app: AppHandle) -> MarksPayload {
 #[tauri::command]
 pub fn balloon_issue(app: AppHandle) -> Option<BalloonIssue> {
     app.state::<OverlayState>().balloon.lock().unwrap().clone()
+}
+
+/// Altura do balão em pixels lógicos: a do conteúdo, entre estes limites.
+const BALLOON_MIN_H: f64 = 120.0;
+const BALLOON_MAX_H: f64 = 640.0;
+
+/// O balão mediu o conteúdo: ajusta a altura para mostrar tudo sem rolar
+/// (até um limite) e reposiciona ao lado do trecho.
+#[tauri::command]
+pub fn balloon_fit(app: AppHandle, height: f64) {
+    let Some(w) = app.get_webview_window(BALLOON) else {
+        return;
+    };
+    let Some(word) = *app.state::<OverlayState>().balloon_anchor.lock().unwrap() else {
+        return;
+    };
+    let height = if height.is_finite() {
+        height.clamp(BALLOON_MIN_H, BALLOON_MAX_H)
+    } else {
+        BALLOON_H
+    };
+    let center = (word.left + word.width / 2, word.top + word.height / 2);
+    let Some((scale, work)) = monitor_at(&app, center.0, center.1) else {
+        return;
+    };
+    let size = ((BALLOON_W * scale) as i32, (height * scale).ceil() as i32);
+    let (x, y) = balloon_position(word, size, work);
+    let _ = w.set_size(PhysicalSize::new(size.0 as u32, size.1 as u32));
+    let _ = w.set_position(PhysicalPosition::new(x, y));
 }
 
 /// Número de erros do selo (a janela pede ao abrir).

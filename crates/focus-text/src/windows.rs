@@ -29,8 +29,8 @@ use windows::Win32::UI::Accessibility::{
 use windows::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GUITHREADINFO, GWL_EXSTYLE, GetAncestor, GetClassNameW, GetForegroundWindow,
     GetGUIThreadInfo, GetWindowLongPtrW, GetWindowThreadProcessId, HWND_TOPMOST, IsIconic,
-    IsWindowVisible, SMTO_ABORTIFHUNG, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SendMessageTimeoutW, SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_EX_NOACTIVATE,
+    IsWindowVisible, SMTO_ABORTIFHUNG, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SendMessageTimeoutW, SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WindowFromPoint,
 };
 use windows::core::{Interface, PWSTR};
@@ -639,6 +639,15 @@ fn process_name(pid: u32) -> Option<String> {
         ok.ok()?;
         let path = String::from_utf16_lossy(&buf[..len as usize]);
         path.rsplit(['\\', '/']).next().map(str::to_string)
+    }
+}
+
+/// Esconde a janela direto pelo Windows. O `hide()` do Tauri não esconde
+/// uma janela que ele não mostrou (a que [`show_without_focus`] abriu): ele
+/// acha que ela já está escondida e não faz nada.
+pub(crate) fn hide_window(hwnd: isize) {
+    unsafe {
+        let _ = ShowWindow(HWND(hwnd as *mut core::ffi::c_void), SW_HIDE);
     }
 }
 
