@@ -202,6 +202,8 @@ struct Shown {
     marks: Option<(focus_text::Rect, Vec<overlay::Mark>)>,
     /// O app deu a posição das palavras na última leitura.
     positions: bool,
+    /// Leituras seguidas sem posição (a marca só sai depois de várias).
+    misses: u8,
 }
 
 /// Estado "lendo o campo", com o que está sublinhado agora.
@@ -284,6 +286,11 @@ fn record_errors(
 /// Atualiza o sublinhado e o balão do campo verificado.
 fn refresh_marks(app: &AppHandle, reader: &Reader, shown: &mut Shown) {
     let Some(located) = reader.locate(shown.key, &shown.spans) else {
+        // Uma resposta perdida não apaga a marca: só várias seguidas.
+        shown.misses = shown.misses.saturating_add(1);
+        if shown.misses < MAX_MISSES {
+            return;
+        }
         // Campo sem posições (só ValuePattern): sem sublinhado.
         if shown.positions {
             eprintln!("corretor global: o app não deu a posição das palavras");
@@ -302,6 +309,14 @@ fn refresh_marks(app: &AppHandle, reader: &Reader, shown: &mut Shown) {
         .map(|(i, rects)| (i, shown.issues[i].category, rects.clone()))
         .collect();
     let layout = overlay::layout(shown.bounds, &spans);
+    if layout.is_none() && shown.marks.is_some() {
+        // Posições vazias por um instante (o app ocupado): espera confirmar.
+        shown.misses = shown.misses.saturating_add(1);
+        if shown.misses < MAX_MISSES {
+            return;
+        }
+    }
+    shown.misses = 0;
     if layout != shown.marks {
         // Diagnóstico no terminal (só contagens e posições, sem o texto).
         match &layout {
@@ -347,6 +362,10 @@ fn refresh_marks(app: &AppHandle, reader: &Reader, shown: &mut Shown) {
 /// chamadas à UI Automation por leitura).
 const MAX_MARKS: usize = 40;
 
+/// Leituras seguidas sem o campo ou sem as posições antes de tirar a marca
+/// (cerca de 1 s): uma resposta lenta do app não faz o sublinhado piscar.
+const MAX_MISSES: u8 = 4;
+
 fn run(app: AppHandle) {
     let mut reader: Option<Result<Reader, String>> = None;
     let mut watcher = Watcher::new(Duration::from_millis(1500));
@@ -354,6 +373,8 @@ fn run(app: AppHandle) {
     let mut shown: Option<Shown> = None;
     let mut recorded = Recorded::default();
     let own_pid = std::process::id();
+    // Leituras seguidas sem campo em foco (Nothing ou erro do app).
+    let mut lost: u8 = 0;
     let clear = |shown: &mut Option<Shown>| {
         if shown.take().is_some() {
             overlay::hide_all(&app);
@@ -415,9 +436,12 @@ fn run(app: AppHandle) {
         };
         match r.read(&policy) {
             Ok(Focus::Nothing) => {
-                watcher.forget();
-                clear(&mut shown);
-                set_watch(&app, Watch::Idle, true);
+                lost = lost.saturating_add(1);
+                if shown.is_none() || lost >= MAX_MISSES {
+                    watcher.forget();
+                    clear(&mut shown);
+                    set_watch(&app, Watch::Idle, true);
+                }
             }
             Ok(Focus::Skipped {
                 app: _,
@@ -455,6 +479,7 @@ fn run(app: AppHandle) {
                 );
             }
             Ok(Focus::Field(field)) => {
+                lost = 0;
                 let name = field.app.process.clone();
                 let control = field.control.to_string();
                 let hash = focus_text::text_hash(&field.text);
@@ -525,6 +550,7 @@ fn run(app: AppHandle) {
                                     balloon: None,
                                     marks: None,
                                     positions: true,
+                                    misses: 0,
                                 };
                                 refresh_marks(&app, r, &mut s);
                                 shown = Some(s);
@@ -536,9 +562,12 @@ fn run(app: AppHandle) {
                 }
             }
             Err(message) => {
-                watcher.forget();
-                clear(&mut shown);
-                set_watch(&app, Watch::Error { message }, true);
+                lost = lost.saturating_add(1);
+                if shown.is_none() || lost >= MAX_MISSES {
+                    watcher.forget();
+                    clear(&mut shown);
+                    set_watch(&app, Watch::Error { message }, true);
+                }
             }
         }
         // Mais rápido com erros na tela, para o balão abrir logo após o clique.
