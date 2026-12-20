@@ -5,7 +5,8 @@
 
 use std::hash::{Hash, Hasher};
 
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, POINT, WPARAM};
+use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::Com::SAFEARRAY;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
@@ -26,15 +27,16 @@ use windows::Win32::UI::Accessibility::{
     UIA_IsReadOnlyAttributeId, UIA_TextPatternId, UIA_ValuePatternId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, HWND_TOPMOST,
-    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowLongPtrW, SetWindowPos,
+    GUITHREADINFO, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo,
+    GetWindowLongPtrW, GetWindowThreadProcessId, HWND_TOPMOST, SMTO_ABORTIFHUNG, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageTimeoutW, SetWindowLongPtrW, SetWindowPos,
     ShowWindow, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 use windows::core::{Interface, PWSTR};
 
 use crate::{
     AppInfo, Field, FieldKey, Focus, Located, Policy, Rect, Skip, is_excluded, is_sensitive_name,
-    rects_from_doubles,
+    rects_from_char_positions, rects_from_doubles,
 };
 
 /// Tempo máximo de espera por apps que não respondem, em ms.
@@ -111,18 +113,144 @@ impl Reader {
             if field_key(&element)? != key {
                 return None;
             }
-            let pattern: IUIAutomationTextPattern =
-                element.GetCurrentPatternAs(UIA_TextPatternId).ok()?;
-            let doc = pattern.DocumentRange().ok()?;
-            let rects = spans
-                .iter()
-                .map(|&(start, len)| span_rects(&doc, start, len).unwrap_or_default())
-                .collect();
-            Some(Located {
-                rects,
-                caret: caret_offset(&pattern, &doc),
-            })
+            let by_pattern = text_pattern_locate(&element, spans);
+            if by_pattern
+                .as_ref()
+                .is_some_and(|l| l.rects.iter().any(|r| !r.is_empty()))
+            {
+                return by_pattern;
+            }
+            // Campos Edit clássicos do Windows (Bloco de Notas antigo, muitos
+            // formulários) às vezes não dão as posições pela UI Automation:
+            // pergunta direto ao campo, que responde com mensagens simples.
+            let hwnd = element.CurrentNativeWindowHandle().ok()?;
+            edit_locate(hwnd, spans).or(by_pattern)
         }
+    }
+}
+
+/// Posições pelo TextPattern da UI Automation.
+unsafe fn text_pattern_locate(
+    element: &IUIAutomationElement,
+    spans: &[(usize, usize)],
+) -> Option<Located> {
+    unsafe {
+        let pattern: IUIAutomationTextPattern =
+            element.GetCurrentPatternAs(UIA_TextPatternId).ok()?;
+        let doc = pattern.DocumentRange().ok()?;
+        let rects = spans
+            .iter()
+            .map(|&(start, len)| span_rects(&doc, start, len).unwrap_or_default())
+            .collect();
+        Some(Located {
+            rects,
+            caret: caret_offset(&pattern, &doc),
+        })
+    }
+}
+
+const EM_GETSEL: u32 = 0x00B0;
+const EM_LINEINDEX: u32 = 0x00BB;
+const EM_POSFROMCHAR: u32 = 0x00D6;
+/// Maior trecho medido caractere por caractere.
+const MAX_SPAN_CHARS: usize = 200;
+
+/// Envia uma mensagem ao campo sem travar se o app não responder.
+unsafe fn send(hwnd: HWND, msg: u32, wparam: usize, lparam: isize) -> Option<usize> {
+    unsafe {
+        let mut out = 0usize;
+        let ok = SendMessageTimeoutW(
+            hwnd,
+            msg,
+            WPARAM(wparam),
+            LPARAM(lparam),
+            SMTO_ABORTIFHUNG,
+            TIMEOUT_MS,
+            Some(&mut out),
+        );
+        (ok.0 != 0).then_some(out)
+    }
+}
+
+/// Canto de cima, à esquerda, do caractere `index` (coordenadas do campo).
+unsafe fn char_pos(hwnd: HWND, index: usize) -> Option<(i32, i32)> {
+    unsafe {
+        let r = send(hwnd, EM_POSFROMCHAR, index, 0)? as u32;
+        (r != u32::MAX).then_some((
+            (r & 0xFFFF) as u16 as i16 as i32,
+            (r >> 16) as u16 as i16 as i32,
+        ))
+    }
+}
+
+/// Posições num campo Edit clássico (classe "Edit"), por `EM_POSFROMCHAR`.
+/// Só nessa classe: no RichEdit a mesma mensagem usa um ponteiro, que não
+/// atravessa processos.
+unsafe fn edit_locate(hwnd: HWND, spans: &[(usize, usize)]) -> Option<Located> {
+    unsafe {
+        if hwnd.is_invalid() {
+            return None;
+        }
+        let mut class = [0u16; 64];
+        let n = GetClassNameW(hwnd, &mut class);
+        let class = String::from_utf16_lossy(&class[..n.max(0) as usize]);
+        if !class.eq_ignore_ascii_case("Edit") {
+            return None;
+        }
+        let height = line_height(hwnd)?;
+        let mut origin = POINT { x: 0, y: 0 };
+        if !ClientToScreen(hwnd, &mut origin).as_bool() {
+            return None;
+        }
+        let rects = spans
+            .iter()
+            .map(|&(start, len)| {
+                let len = len.min(MAX_SPAN_CHARS);
+                let chars: Vec<_> = (start..start + len).map(|i| char_pos(hwnd, i)).collect();
+                let after = char_pos(hwnd, start + len);
+                rects_from_char_positions(&chars, after, height)
+                    .into_iter()
+                    .map(|r| Rect {
+                        left: r.left + origin.x,
+                        top: r.top + origin.y,
+                        ..r
+                    })
+                    .collect()
+            })
+            .collect();
+        // Cursor: começo e fim da seleção iguais.
+        let caret = send(hwnd, EM_GETSEL, 0, 0).and_then(|r| {
+            let (from, to) = (r & 0xFFFF, (r >> 16) & 0xFFFF);
+            (from == to).then_some(from)
+        });
+        Some(Located { rects, caret })
+    }
+}
+
+/// Altura da linha: a do cursor de texto do app, ou a distância entre as
+/// duas primeiras linhas.
+unsafe fn line_height(hwnd: HWND) -> Option<i32> {
+    unsafe {
+        let thread = GetWindowThreadProcessId(hwnd, None);
+        let mut info = GUITHREADINFO {
+            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        if GetGUIThreadInfo(thread, &mut info).is_ok() && info.hwndCaret == hwnd {
+            let h = info.rcCaret.bottom - info.rcCaret.top;
+            if h > 0 {
+                return Some(h);
+            }
+        }
+        let second = send(hwnd, EM_LINEINDEX, 1, 0)? as isize as i32;
+        if second > 0
+            && let (Some((_, y0)), Some((_, y1))) =
+                (char_pos(hwnd, 0), char_pos(hwnd, second as usize))
+            && y1 > y0
+        {
+            return Some(y1 - y0);
+        }
+        Some(16)
     }
 }
 

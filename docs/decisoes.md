@@ -70,6 +70,11 @@ Observações:
 - Mostrar a janela direto pelo Windows não liga o conteúdo do WebView2: ele nasce desligado (janela
   criada invisível) e o `hide()` do Tauri o desliga de novo. Sem `SetIsVisible(true)` no controlador,
   a camada aparecia vazia, e o sublinhado não aparecia mesmo com as posições certas.
+- Campos Edit clássicos (o Bloco de Notas do Windows 10, muitos formulários) às vezes não dão as
+  posições pelo TextPattern. Nesse caso o app pergunta direto ao campo: `EM_POSFROMCHAR` para cada
+  caractere do erro, `EM_GETSEL` para o cursor e a altura do cursor (`GetGUIThreadInfo`) para a
+  linha. Só na classe "Edit": no RichEdit a mesma mensagem usa um ponteiro, que não atravessa
+  processos.
 - A janela em primeiro plano decide se o foco está no próprio Dicionário (pelo processo): o WebView2
   roda em outro processo (`msedgewebview2.exe`), e o elemento em foco sozinho não dizia isso. Com o
   foco no Dicionário (no balão, por exemplo) o sublinhado sai, mas os erros ficam guardados e voltam
