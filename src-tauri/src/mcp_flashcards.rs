@@ -1,10 +1,10 @@
-//! Ferramentas MCP de flashcards: cartões do histórico, baralhos e
-//! exportação para o Anki, em cima de [`crate::flashcards`] (PR 7A).
+//! Ferramentas MCP de flashcards: cartões do histórico e o CSV para o
+//! Anki (ou outro app), em cima de [`crate::flashcards`].
 //!
-//! Os baralhos que o Claude cria são os mesmos da aba Baralhos, e o CSV vai
-//! para a pasta Downloads como o botão Exportar faz.
+//! Nada fica guardado no app: o CSV vai para a pasta Downloads, como o
+//! botão Exportar das Estatísticas faz, e os flashcards são feitos fora.
 
-use flashcards_core::{Card, CsvOptions, ExportQuery, Source};
+use flashcards_core::{Card, CsvOptions, ExportQuery, Source, to_csv};
 use mcp_core::ToolOutput;
 use mcp_core::protocol::args;
 use serde_json::{Map, Value, json};
@@ -16,6 +16,8 @@ use crate::flashcards;
 const MAX_CARDS: usize = 1000;
 /// Tamanho máximo de um campo do cartão (em caracteres).
 const MAX_FIELD: usize = 4000;
+/// Nome do arquivo quando o modelo não dá um.
+const DEFAULT_NAME: &str = "flashcards";
 
 pub fn call(
     app: &AppHandle,
@@ -25,60 +27,53 @@ pub fn call(
 ) -> Result<ToolOutput, String> {
     match tool {
         "gerar_cartoes" => {
-            let query = ExportQuery {
-                sources: parse_sources(a.get("fontes"))?,
-                since: args::since_ms(a, now)?,
-                until: None,
-                min_count: args::u64_or(a, "minimo_de_vezes", 1, u64::MAX)?,
-                limit: args::u64_or(a, "limite", 100, MAX_CARDS as u64)? as usize,
-            };
-            let set = tauri::async_runtime::block_on(flashcards::export(app, query))?;
+            let set = tauri::async_runtime::block_on(flashcards::export(app, query(a, now)?))?;
             Ok((&set).into())
         }
-        "listar_baralhos" => {
-            let decks = flashcards::with_decks(app, |d| d.list())?;
-            Ok(ToolOutput::Data(json!({"baralhos": decks})))
-        }
-        "ver_baralho" => {
-            let id = args::i64(a, "baralho_id")?;
-            let (deck, cards) = flashcards::with_decks(app, |d| Ok((d.get(id)?, d.cards(id)?)))?;
-            Ok(ToolOutput::Data(json!({"baralho": deck, "cartoes": cards})))
-        }
-        "criar_baralho" => {
-            let name = args::str(a, "nome")?.trim().to_string();
-            let cards = parse_cards(a.get("cartoes"))?;
-            let deck = flashcards::deck_create(app.clone(), name, cards)?;
+        "exportar_csv" => {
+            let name = args::opt_str(a, "nome")?
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .map(str::to_string);
+            // Cartões escritos pelo modelo, ou os do histórico pelos filtros.
+            let (cards, skipped) = match a.get("cartoes").filter(|v| !v.is_null()) {
+                Some(v) => (parse_cards(Some(v))?, 0),
+                None => {
+                    let set =
+                        tauri::async_runtime::block_on(flashcards::export(app, query(a, now)?))?;
+                    (set.cards, set.skipped)
+                }
+            };
+            if cards.is_empty() {
+                return Err("nenhum cartão para exportar com esses filtros".into());
+            }
+            let options = CsvOptions {
+                anki_header: args::bool_or(a, "cabecalho_anki", true)?,
+                deck: name.clone(),
+            };
+            let file = name.as_deref().unwrap_or(DEFAULT_NAME);
+            let path = flashcards::save_csv(app, file, &to_csv(&cards, &options))?;
             Ok(ToolOutput::Data(json!({
-                "baralho": deck,
-                "mensagem": format!(
-                    "Baralho \"{}\" criado com {} cartões. Ele aparece na aba Baralhos do app.",
-                    deck.name, deck.cards
-                ),
-            })))
-        }
-        "adicionar_cartoes" => {
-            let id = args::i64(a, "baralho_id")?;
-            let cards = parse_cards(a.get("cartoes"))?;
-            let sent = cards.len();
-            let added = flashcards::deck_add_cards(app.clone(), id, cards)?;
-            Ok(ToolOutput::Data(json!({
-                "adicionados": added,
-                "repetidos_ignorados": sent.saturating_sub(added),
-            })))
-        }
-        "exportar_baralho_csv" => {
-            let id = args::i64(a, "baralho_id")?;
-            let deck = flashcards::with_decks(app, |d| d.get(id))?;
-            let path = flashcards::deck_save_csv(app.clone(), id, CsvOptions::default())?;
-            Ok(ToolOutput::Data(json!({
-                "arquivo": path,
-                "cartoes": deck.cards,
-                "como_importar": "No Anki: Arquivo > Importar, escolha o arquivo. As colunas, \
-                    o baralho e as etiquetas já vêm configurados no cabeçalho do CSV.",
+                "arquivo": path.display().to_string(),
+                "cartoes": cards.len(),
+                "sem_verso": skipped,
+                "como_importar": "No Anki: Arquivo > Importar, escolha o arquivo. Com o cabeçalho do Anki, \
+                    as colunas, o baralho e as etiquetas já vêm configurados.",
             })))
         }
         _ => Err(format!("ferramenta desconhecida: {tool}")),
     }
+}
+
+/// Os filtros de `gerar_cartoes` e `exportar_csv`.
+fn query(a: &Map<String, Value>, now: u64) -> Result<ExportQuery, String> {
+    Ok(ExportQuery {
+        sources: parse_sources(a.get("fontes"))?,
+        since: args::since_ms(a, now)?,
+        until: None,
+        min_count: args::u64_or(a, "minimo_de_vezes", 1, u64::MAX)?,
+        limit: args::u64_or(a, "limite", 100, MAX_CARDS as u64)? as usize,
+    })
 }
 
 /// `["lookups", "errors"]` → fontes. Vazio ou ausente = todas.
@@ -130,7 +125,7 @@ fn parse_cards(value: Option<&Value>) -> Result<Vec<Card>, String> {
     }
     if list.len() > MAX_CARDS {
         return Err(format!(
-            "no máximo {MAX_CARDS} cartões por chamada; mande o resto com adicionar_cartoes"
+            "no máximo {MAX_CARDS} cartões por arquivo; divida em mais de um"
         ));
     }
     list.iter()

@@ -28,12 +28,12 @@
     {
       value: "read_only",
       label: "Somente leitura",
-      help: "Lê o histórico, as estatísticas, os favoritos e os baralhos; busca, traduz e corrige.",
+      help: "Lê o histórico, as estatísticas, e os favoritos; busca, traduz e corrige.",
     },
     {
       value: "read_write",
       label: "Leitura e escrita",
-      help: "Também salva favoritos, cria baralhos de flashcards e exporta o CSV para o Anki.",
+      help: "Também salva favoritos e exporta o CSV de flashcards para o Anki.",
     },
   ];
 

@@ -12,8 +12,8 @@ export function sourceLabel(source: CardSource): string {
   return SOURCES.find((s) => s.source === source)?.label ?? "Manual";
 }
 
-/** "Flashcards 19-12-2026", nome padrão do baralho e do arquivo. */
-export function defaultDeckName(now: Date = new Date()): string {
+/** "Flashcards 19-12-2026", nome padrão do arquivo (e do baralho no Anki). */
+export function defaultFileName(now: Date = new Date()): string {
   const dd = String(now.getDate()).padStart(2, "0");
   const mm = String(now.getMonth() + 1).padStart(2, "0");
   return `Flashcards ${dd}-${mm}-${now.getFullYear()}`;
