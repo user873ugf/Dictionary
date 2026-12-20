@@ -441,6 +441,24 @@ pub async fn grammar_check(
     text: String,
     language: Option<String>,
 ) -> Result<CheckResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let explicit = language.filter(|l| !l.is_empty() && l != "auto");
+        check_blocking(&app, text, explicit, true)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Verificação, fora da thread da interface (usada pelo comando acima e pelo
+/// corretor no PC inteiro). `explicit`: variante escolhida; sem ela, detecta
+/// o idioma de cada frase. `guess_when_alone`: palpite para um texto curto
+/// sem contexto (só nas verificações pedidas pelo usuário).
+pub fn check_blocking<R: Runtime>(
+    app: &AppHandle<R>,
+    text: String,
+    explicit: Option<String>,
+    guess_when_alone: bool,
+) -> Result<CheckResponse, String> {
     let settings = app
         .state::<SettingsState>()
         .current
@@ -448,50 +466,45 @@ pub async fn grammar_check(
         .unwrap()
         .grammar
         .clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let st = state(&app);
-        let personal = st.personal.lock().unwrap().clone();
-        let languages = settings.detect_languages();
-        let explicit = language.filter(|l| !l.is_empty() && l != "auto");
-        let server = ready_server(&app)?;
-        let begin = Instant::now();
-        let result = match explicit {
-            Some(code) => server.check(&request(text, Some(code), &settings, &personal))?,
-            None => {
-                let detector = detector_for(&st, &languages);
-                let options = lang_detect::Options {
-                    guess_when_alone: true,
-                    ..Default::default()
-                };
-                grammar_core::check_by_sentence(
-                    &text,
-                    &detector,
-                    &options,
-                    |l| settings.variant(l),
-                    |part, code| {
-                        server.check(&request(
-                            part.to_string(),
-                            Some(code.to_string()),
-                            &settings,
-                            &personal,
-                        ))
-                    },
-                )?
-            }
-        };
-        let result = grammar_core::without_personal_words(result, &personal.word_keys());
-        let result = crate::dictionary::with_library_blocking(&app, |lib| {
-            grammar_core::without_foreign_words(result, |word, lang| {
-                is_foreign_word(lib, word, lang, &languages)
-            })
-        });
-        Ok(CheckResponse {
-            result,
-            elapsed_ms: begin.elapsed().as_millis() as u64,
+    let st = state(app);
+    let personal = st.personal.lock().unwrap().clone();
+    let languages = settings.detect_languages();
+    let server = ready_server(app)?;
+    let begin = Instant::now();
+    let result = match explicit {
+        Some(code) => server.check(&request(text, Some(code), &settings, &personal))?,
+        None => {
+            let detector = detector_for(&st, &languages);
+            let options = lang_detect::Options {
+                guess_when_alone,
+                ..Default::default()
+            };
+            grammar_core::check_by_sentence(
+                &text,
+                &detector,
+                &options,
+                |l| settings.variant(l),
+                |part, code| {
+                    server.check(&request(
+                        part.to_string(),
+                        Some(code.to_string()),
+                        &settings,
+                        &personal,
+                    ))
+                },
+            )?
+        }
+    };
+    let result = grammar_core::without_personal_words(result, &personal.word_keys());
+    let result = crate::dictionary::with_library_blocking(app, |lib| {
+        grammar_core::without_foreign_words(result, |word, lang| {
+            is_foreign_word(lib, word, lang, &languages)
         })
+    });
+    Ok(CheckResponse {
+        result,
+        elapsed_ms: begin.elapsed().as_millis() as u64,
     })
-    .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

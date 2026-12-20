@@ -13,6 +13,7 @@ mod grammar;
 mod library;
 mod mcp;
 mod mcp_decks;
+mod monitor;
 mod popup;
 mod settings;
 mod shortcuts;
@@ -253,6 +254,7 @@ pub fn run() {
         .manage(dictionary::SharedDict::default())
         .manage(translator::SharedTranslator::default())
         .manage(grammar::SharedGrammar::default())
+        .manage(monitor::MonitorState::default())
         .setup(|app| {
             let handle = app.handle();
             let path = app.path().app_config_dir()?.join(settings::FILE_NAME);
@@ -270,6 +272,7 @@ pub fn run() {
             library::start_backfill(handle);
             grammar::init(handle, loaded.grammar.start_with_app);
             tray::create(handle)?;
+            monitor::start(handle);
             app.manage(mcp::McpState::new(handle));
             let _ = mcp::apply(handle);
             let shortcuts_ok = shortcuts::apply_at_startup(handle, &loaded.shortcuts);
@@ -356,6 +359,8 @@ pub fn run() {
             grammar::grammar_personal,
             grammar::grammar_set_word,
             grammar::grammar_set_rule,
+            monitor::monitor_status,
+            monitor::monitor_set_paused,
             mcp::mcp_status,
             mcp::mcp_add_to_claude,
         ])
