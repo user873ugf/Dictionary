@@ -1,9 +1,17 @@
 // Chamadas ao núcleo Rust. Mantém os tipos espelhados de `src-tauri/src/*.rs`.
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import type { UnderlineStyles } from "./underline";
 
 export type QueryKind = "empty" | "lookup" | "sentence";
 export type Action = "translate" | "dictionary" | "check";
-export type Page = "home" | "translate" | "check" | "history" | "favorites" | "settings" | "about";
+export type Page =
+  | "home"
+  | "translate"
+  | "check"
+  | "history"
+  | "favorites"
+  | "settings"
+  | "about";
 
 export interface Shortcuts {
   translate: string;
@@ -27,6 +35,8 @@ export interface MonitorSettings {
   excluded_apps: string[];
   /** Tempo parado antes de verificar (ms). */
   idle_ms: number;
+  /** Aparência das marcas de cada tipo de erro. */
+  underline: UnderlineStyles;
 }
 
 export interface Settings {
@@ -243,7 +253,12 @@ export interface LookupResult {
 
 export interface DictionaryStatus {
   packs: { language: Language; path: string; words: number }[];
-  bilingual: { source: Language; target: Language; path: string; entries: number }[];
+  bilingual: {
+    source: Language;
+    target: Language;
+    path: string;
+    entries: number;
+  }[];
   errors: string[];
   searched: string[];
   load_ms: number;
@@ -372,7 +387,13 @@ export function translatorStatus(): Promise<TranslatorStatus> {
 export type ItemKind = "word" | "sentence";
 /** Tipo de evento do histórico. */
 export type HistoryKind = "lookup" | "translation" | "correction";
-export type Origin = "popup" | "main" | "translate_tab" | "file" | "checker" | "global";
+export type Origin =
+  | "popup"
+  | "main"
+  | "translate_tab"
+  | "file"
+  | "checker"
+  | "global";
 
 /** Um texto do histórico: a ocorrência mais recente e quantas vezes apareceu. */
 export interface HistoryItem {
@@ -428,7 +449,9 @@ export interface NewTranslation {
 }
 
 /** Tradução da aba Traduzir (texto ou arquivo). */
-export function recordTranslation(translation: NewTranslation): Promise<number | null> {
+export function recordTranslation(
+  translation: NewTranslation,
+): Promise<number | null> {
   return invoke("record_translation", { translation });
 }
 
@@ -457,17 +480,25 @@ export interface NewCorrection {
 }
 
 /** Erro do corretor. Resolve com o id da linha (`null` se o histórico estiver desligado). */
-export function recordCorrection(correction: NewCorrection): Promise<number | null> {
+export function recordCorrection(
+  correction: NewCorrection,
+): Promise<number | null> {
   return invoke("record_correction", { correction });
 }
 
 /** Marca a sugestão aceita num erro já gravado (`null` desfaz). */
-export function setCorrectionReplacement(id: number, replacement: string | null): Promise<void> {
+export function setCorrectionReplacement(
+  id: number,
+  replacement: string | null,
+): Promise<void> {
   return invoke("set_correction_replacement", { id, replacement });
 }
 
 /** Tira um texto do histórico (de um tipo, ou de todos com `null`). */
-export function removeHistory(text: string, kind: HistoryKind | null = null): Promise<void> {
+export function removeHistory(
+  text: string,
+  kind: HistoryKind | null = null,
+): Promise<void> {
   return invoke("remove_history", { text, kind });
 }
 
@@ -493,7 +524,13 @@ export interface Stats {
     distinct_words: number;
     accepted_corrections: number;
   };
-  top_words: { text: string; count: number; lemma: string | null; pos: string | null; lang: string | null }[];
+  top_words: {
+    text: string;
+    count: number;
+    lemma: string | null;
+    pos: string | null;
+    lang: string | null;
+  }[];
   top_translations: {
     text: string;
     count: number;
@@ -549,7 +586,10 @@ export interface Conjugation {
   complete: boolean;
 }
 
-export function conjugate(language: Language, lemma: string): Promise<Conjugation | null> {
+export function conjugate(
+  language: Language,
+  lemma: string,
+): Promise<Conjugation | null> {
   return invoke<Conjugation | null>("conjugate", { language, lemma });
 }
 
@@ -602,7 +642,12 @@ export function detectLanguage(text: string): Promise<Language | null> {
 // ---- Flashcards (exportação das Estatísticas e baralhos) ----
 
 /** De onde veio o cartão; `manual` = montado à mão. */
-export type CardSource = "lookups" | "translations" | "favorites" | "errors" | "manual";
+export type CardSource =
+  | "lookups"
+  | "translations"
+  | "favorites"
+  | "errors"
+  | "manual";
 
 export interface Card {
   front: string;
@@ -658,7 +703,11 @@ export function flashcardsPreview(query: ExportQuery): Promise<CardSet> {
 }
 
 /** Salva os cartões como CSV na pasta Downloads; resolve com o caminho. */
-export function flashcardsSaveCsv(name: string, cards: Card[], options: CsvOptions): Promise<string> {
+export function flashcardsSaveCsv(
+  name: string,
+  cards: Card[],
+  options: CsvOptions,
+): Promise<string> {
   return invoke<string>("flashcards_save_csv", { name, cards, options });
 }
 
@@ -696,6 +745,9 @@ export function deckRemoveCard(cardId: number): Promise<boolean> {
 }
 
 /** Salva o baralho como CSV na pasta Downloads; resolve com o caminho. */
-export function deckSaveCsv(deckId: number, options: CsvOptions): Promise<string> {
+export function deckSaveCsv(
+  deckId: number,
+  options: CsvOptions,
+): Promise<string> {
   return invoke<string>("deck_save_csv", { deckId, options });
 }

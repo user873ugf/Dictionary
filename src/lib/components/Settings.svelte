@@ -13,6 +13,8 @@
   import { parseAppList } from "../monitor";
   import McpConnect from "./McpConnect.svelte";
   import ShortcutInput from "./ShortcutInput.svelte";
+  import UnderlineStyleEditor from "./UnderlineStyleEditor.svelte";
+  import { defaultStyles } from "../underline";
 
   let view = $state<SettingsView | null>(null);
   let draft = $state<Settings | null>(null);
@@ -72,6 +74,8 @@
       .then((v) => {
         view = v;
         draft = structuredClone(v.settings);
+        // Configuração antiga, sem a aparência das marcas.
+        draft.monitor.underline = { ...defaultStyles(), ...(draft.monitor.underline ?? {}) };
         // Mostra logo os problemas do registro feito ao abrir o app.
         check = v.status;
       })
@@ -285,6 +289,12 @@
       Já vêm os gerenciadores de senhas. Para achar o nome de um app, abra-o com o modo de teste
       ligado: o nome aparece na aba Corrigir (ex.: <code>WhatsApp.exe</code>, <code>chrome.exe</code>).
     </p>
+    <h3 class="sub">Aparência das marcas</h3>
+    <p class="help">
+      Escolha como cada tipo de erro aparece no texto. Uma linha reta com fundo leve diferencia as
+      marcas deste app da onda vermelha dos outros corretores. Desmarque um tipo para não mostrá-lo.
+    </p>
+    <UnderlineStyleEditor bind:styles={draft.monitor.underline} onchange={() => (saved = null)} />
   </section>
 
   <section class="card">

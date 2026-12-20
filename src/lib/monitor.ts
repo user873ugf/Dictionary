@@ -17,12 +17,31 @@ export type Watch =
   | { state: "paused" }
   | { state: "unsupported"; message: string }
   | { state: "idle" }
-  | { state: "skipped"; app: string | null; reason: SkipReason; message: string }
-  | { state: "watching"; app: string; control: string }
+  | {
+      state: "skipped";
+      app: string | null;
+      reason: SkipReason;
+      message: string;
+    }
+  | {
+      state: "watching";
+      app: string;
+      control: string;
+      /** Erros na última verificação deste texto. */
+      errors: number;
+      /** Erros sublinhados na tela agora. */
+      marked: number;
+      /** O app deu a posição das palavras (sem isso, não há sublinhado). */
+      positions: boolean;
+    }
   | { state: "checking"; app: string }
   | { state: "error"; message: string };
 
-export type MonitorStatus = Watch & { enabled: boolean; paused: boolean; supported: boolean };
+export type MonitorStatus = Watch & {
+  enabled: boolean;
+  paused: boolean;
+  supported: boolean;
+};
 
 /** Uma verificação do corretor global, sem o texto nem as frases. */
 export interface MonitorResult {
@@ -56,8 +75,14 @@ export function describeStatus(s: MonitorStatus): string {
       return "Nenhum campo em foco.";
     case "skipped":
       return `${s.app ? `${s.app}: ` : ""}${s.message}.`;
-    case "watching":
-      return `Lendo ${s.app} (${s.control}). Verifica quando você para de digitar.`;
+    case "watching": {
+      const base = `Lendo ${s.app} (${s.control}).`;
+      if (!s.errors) return `${base} Verifica quando você para de digitar.`;
+      const errors = s.errors === 1 ? "1 erro" : `${s.errors} erros`;
+      if (!s.positions)
+        return `${base} ${errors}, sem sublinhado: este app não informa a posição das palavras.`;
+      return `${base} ${errors}, ${s.marked} sublinhado${s.marked === 1 ? "" : "s"} na tela.`;
+    }
     case "checking":
       return `Verificando o texto em ${s.app}…`;
     case "error":
@@ -80,7 +105,9 @@ export function parseAppList(text: string): string[] {
 }
 
 /** Quantas frases de cada idioma ("Português (Brasil) 2 · não verificadas 1"). */
-export function countLanguages(languages: (string | null)[]): Map<string | null, number> {
+export function countLanguages(
+  languages: (string | null)[],
+): Map<string | null, number> {
   const counts = new Map<string | null, number>();
   for (const l of languages) counts.set(l, (counts.get(l) ?? 0) + 1);
   return counts;
