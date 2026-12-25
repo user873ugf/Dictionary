@@ -31,16 +31,17 @@ jobs:
       - run: npm run check
 
   prova-linux:
-    name: Leitor da prova de conceito (Linux)
+    name: Leitor da prova de conceito no Arch
     runs-on: ubuntu-24.04
+    container: archlinux:base-devel
     defaults:
       run:
         working-directory: prova-linux/leitor
     steps:
+      - name: Pacotes do Arch
+        working-directory: /
+        run: pacman -Syu --noconfirm --needed git rust
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
