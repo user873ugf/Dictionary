@@ -7,12 +7,11 @@
   interface Props {
     label: string;
     value: string;
-    os: string;
     invalid?: boolean;
     onchange?: (value: string) => void;
   }
 
-  let { label, value, os, invalid = false, onchange }: Props = $props();
+  let { label, value, invalid = false, onchange }: Props = $props();
 
   let recording = $state(false);
   let preview = $state("");
@@ -42,9 +41,9 @@
       stop();
       return;
     }
-    const accelerator = acceleratorFromEvent(e, os);
+    const accelerator = acceleratorFromEvent(e);
     if (accelerator === null) {
-      preview = modifiersPreview(e, os);
+      preview = modifiersPreview(e);
       return;
     }
     stop();
@@ -52,7 +51,7 @@
   }
 
   function onkeyup(e: KeyboardEvent) {
-    if (recording) preview = modifiersPreview(e, os);
+    if (recording) preview = modifiersPreview(e);
   }
 </script>
 
@@ -67,12 +66,12 @@
     {onkeydown}
     {onkeyup}
     onblur={stop}
-    aria-label={`${label}: ${formatShortcut(value, os)}. Clique para trocar.`}
+    aria-label={`${label}: ${formatShortcut(value)}. Clique para trocar.`}
   >
     {#if recording}
       {preview || "Pressione a combinação… (Esc cancela)"}
     {:else}
-      <kbd>{formatShortcut(value, os)}</kbd>
+      <kbd>{formatShortcut(value)}</kbd>
       <span class="hint">trocar</span>
     {/if}
   </button>

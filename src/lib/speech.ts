@@ -1,6 +1,5 @@
 // Pronúncia: áudio gravado do Wikimedia Commons (baixado uma vez e guardado
-// no cache pelo Rust) e, sem ele, a voz do sistema (offline no Windows e no
-// macOS).
+// no cache pelo Rust) e, sem ele, a voz do sistema.
 import { pronunciationAudio, type Language, type LookupResult } from "./api";
 
 export interface Spoken {

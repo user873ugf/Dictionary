@@ -25,11 +25,3 @@ body {
   margin: 0;
 }
 
-/* Camada do sublinhado do corretor global: transparente, sem nada além das ondas. */
-:root[data-window="overlay"],
-:root[data-window="overlay"] body,
-:root[data-window="badge"],
-:root[data-window="badge"] body {
-  background: transparent;
-  overflow: hidden;
-}

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  badgeLabel,
   countLanguages,
   describeStatus,
   parseAppList,
@@ -10,8 +9,8 @@ import {
 describe("corretor global", () => {
   it("lê a lista de apps sem repetir", () => {
     expect(
-      parseAppList(" KeePass.exe\nbanco, keepass ;\n\nWhatsApp.exe "),
-    ).toEqual(["KeePass.exe", "banco", "WhatsApp.exe"]);
+      parseAppList(" KeePass.exe\nbanco, keepass ;\n\nobsidian "),
+    ).toEqual(["KeePass.exe", "banco", "obsidian"]);
   });
 
   it("descreve o estado", () => {
@@ -19,39 +18,27 @@ describe("corretor global", () => {
     const skipped: MonitorStatus = {
       ...base,
       state: "skipped",
-      app: "KeePass.exe",
+      app: "keepassxc",
       reason: "excluded_app",
       message: "app na lista de excluídos",
     };
     expect(describeStatus(skipped)).toBe(
-      "KeePass.exe: app na lista de excluídos.",
+      "keepassxc: app na lista de excluídos.",
     );
     const watching = {
       ...base,
       state: "watching" as const,
-      app: "notepad.exe",
-      control: "Edit",
+      app: "gnome-text-editor",
+      control: "entry",
     };
-    expect(
-      describeStatus({ ...watching, errors: 0, marked: 0, positions: true }),
-    ).toContain("notepad.exe");
-    expect(
-      describeStatus({ ...watching, errors: 2, marked: 2, positions: true }),
-    ).toContain("2 erros, 2 sublinhados");
-    expect(
-      describeStatus({ ...watching, errors: 1, marked: 0, positions: false }),
-    ).toContain("não informa a posição");
+    expect(describeStatus({ ...watching, errors: 0 })).toContain("gnome-text-editor");
+    expect(describeStatus({ ...watching, errors: 1 })).toContain("1 erro.");
+    expect(describeStatus({ ...watching, errors: 2 })).toContain("2 erros.");
   });
 
   it("conta as frases por idioma", () => {
     const counts = countLanguages(["pt-BR", null, "pt-BR", "en-US"]);
     expect(counts.get("pt-BR")).toBe(2);
     expect(counts.get(null)).toBe(1);
-  });
-
-  it("escreve o texto do selo", () => {
-    expect(badgeLabel(1)).toBe("1 erro");
-    expect(badgeLabel(3)).toBe("3 erros");
-    expect(badgeLabel(150)).toBe("99+ erros");
   });
 });

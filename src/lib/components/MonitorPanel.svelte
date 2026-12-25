@@ -48,7 +48,7 @@
   <details class="card" open={status.enabled}>
     <summary>Corretor no PC inteiro: o que está acontecendo</summary>
     {#if !status.supported}
-      <p class="note">Por enquanto o corretor no PC inteiro só funciona no Windows.</p>
+      <p class="note">O corretor no PC inteiro ainda não lê os programas do Linux.</p>
     {:else}
       <div class="row">
         <span class="dot" class:on={status.enabled && !status.paused} aria-hidden="true"></span>
@@ -60,7 +60,7 @@
         {/if}
       </div>
       <p class="note">
-        Escreva em qualquer app (WhatsApp, navegador, Word, Bloco de Notas) e pare de digitar por um
+        Escreva em qualquer app (Discord, navegador, Obsidian) e pare de digitar por um
         instante: os erros ficam sublinhados no próprio app e cada verificação aparece aqui. Clique
         numa palavra sublinhada para ver a explicação. Nada é corrigido no app. O histórico guarda
         só o erro (palavra, tipo, regra e correção); esta lista some ao fechar o Dicionário.

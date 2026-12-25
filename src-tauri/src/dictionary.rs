@@ -4,8 +4,7 @@
 //!
 //! Os pacotes (`en.sqlite`, `pt.sqlite`, `en-pt.sqlite`) são procurados, nesta ordem, em:
 //! 1. `DICIONARIO_DATA_DIR`, se definida;
-//! 2. a pasta de dados do app (`%APPDATA%\io.github.user873ugf.dicionario`
-//!    no Windows);
+//! 2. a pasta de dados do app (`~/.local/share/io.github.user873ugf.dicionario`);
 //! 3. em modo de desenvolvimento, a pasta `data/` do repositório, onde o
 //!    `builder` grava.
 

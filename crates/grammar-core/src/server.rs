@@ -63,14 +63,13 @@ pub fn java_command(install: &Install) -> PathBuf {
     if let Some(java) = &install.java {
         return java.clone();
     }
-    let name = if cfg!(windows) { "java.exe" } else { "java" };
     if let Some(home) = std::env::var_os("JAVA_HOME") {
-        let java = PathBuf::from(home).join("bin").join(name);
+        let java = PathBuf::from(home).join("bin").join("java");
         if java.is_file() {
             return java;
         }
     }
-    PathBuf::from(name)
+    PathBuf::from("java")
 }
 
 fn free_port() -> Result<u16, String> {
@@ -87,8 +86,6 @@ pub struct Server {
     port: u16,
     agent: ureq::Agent,
     log: Option<PathBuf>,
-    #[cfg(windows)]
-    _job: Option<job::Job>,
 }
 
 impl Server {
@@ -127,13 +124,6 @@ impl Server {
                 cmd.stdout(Stdio::null()).stderr(Stdio::null());
             }
         }
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            // Sem janela de console para o Java.
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
         let child = cmd.spawn().map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
                 format!(
@@ -144,15 +134,11 @@ impl Server {
                 format!("não consegui abrir o Java ({}): {e}", java.display())
             }
         })?;
-        #[cfg(windows)]
-        let job = job::Job::kill_on_close(&child).ok();
         Ok(Server {
             child: Mutex::new(child),
             port,
             agent: local_agent(),
             log: log.map(Path::to_path_buf),
-            #[cfg(windows)]
-            _job: job,
         })
     }
 
@@ -267,55 +253,6 @@ fn local_agent() -> ureq::Agent {
         .timeout_global(Some(Duration::from_secs(120)))
         .build()
         .new_agent()
-}
-
-/// No Windows, um "job object" fecha o Java junto com o app, mesmo se o
-/// app travar ou for encerrado pelo Gerenciador de Tarefas.
-#[cfg(windows)]
-mod job {
-    use std::os::windows::io::AsRawHandle;
-    use std::process::Child;
-
-    use windows::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-        SetInformationJobObject,
-    };
-    use windows::core::PCWSTR;
-
-    pub struct Job(HANDLE);
-
-    // O handle só é usado para fechar o job.
-    unsafe impl Send for Job {}
-    unsafe impl Sync for Job {}
-
-    impl Job {
-        pub fn kill_on_close(child: &Child) -> windows::core::Result<Job> {
-            unsafe {
-                let handle = CreateJobObjectW(None, PCWSTR::null())?;
-                let job = Job(handle);
-                let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-                SetInformationJobObject(
-                    handle,
-                    JobObjectExtendedLimitInformation,
-                    &info as *const _ as *const core::ffi::c_void,
-                    size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-                )?;
-                AssignProcessToJobObject(handle, HANDLE(child.as_raw_handle()))?;
-                Ok(job)
-            }
-        }
-    }
-
-    impl Drop for Job {
-        fn drop(&mut self) {
-            unsafe {
-                let _ = CloseHandle(self.0);
-            }
-        }
-    }
 }
 
 #[cfg(test)]

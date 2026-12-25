@@ -36,8 +36,8 @@
   <ul class="howto">
     <li>
       Selecione um texto em qualquer programa e aperte
-      <kbd>{formatShortcut(info.settings.shortcuts.translate, info.os)}</kbd> para traduzir ou
-      <kbd>{formatShortcut(info.settings.shortcuts.dictionary, info.os)}</kbd> para abrir no dicionário.
+      <kbd>{formatShortcut(info.settings.shortcuts.translate)}</kbd> para traduzir ou
+      <kbd>{formatShortcut(info.settings.shortcuts.dictionary)}</kbd> para abrir no dicionário.
     </li>
     <li>
       No popup: <kbd>Ctrl+1</kbd> e <kbd>Ctrl+2</kbd> trocam entre Tradução e Dicionário,
@@ -61,10 +61,6 @@
   <dl>
     <dt>Versão</dt>
     <dd>{info.version}</dd>
-    <dt>Sistema</dt>
-    <dd>{info.os}</dd>
-    <dt>Captura de seleção</dt>
-    <dd>{info.selection_backend}</dd>
     <dt>Dicionários</dt>
     <dd>
       {#if !dict}

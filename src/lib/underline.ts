@@ -1,6 +1,6 @@
 // Aparência das marcas do corretor no PC inteiro. Espelha `UnderlineStyles`
-// em `src-tauri/src/settings.rs`; a janela transparente (Overlay.svelte) e a
-// prévia das Configurações desenham com as mesmas funções.
+// em `src-tauri/src/settings.rs`; a aba Corrigir e a prévia das
+// Configurações desenham com as mesmas funções.
 import type { Category } from "./grammar";
 
 export type LineStyle =

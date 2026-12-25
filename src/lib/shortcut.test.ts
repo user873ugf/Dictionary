@@ -15,34 +15,27 @@ describe("keyName", () => {
 });
 
 describe("acceleratorFromEvent", () => {
-  it("monta o acelerador no Windows", () => {
-    expect(acceleratorFromEvent(ev("KeyT", { ctrlKey: true, altKey: true }), "windows")).toBe(
+  it("monta o acelerador", () => {
+    expect(acceleratorFromEvent(ev("KeyT", { ctrlKey: true, altKey: true }))).toBe(
       "CommandOrControl+Alt+T",
     );
-    expect(acceleratorFromEvent(ev("KeyD", { metaKey: true, shiftKey: true }), "windows")).toBe(
+    expect(acceleratorFromEvent(ev("KeyD", { metaKey: true, shiftKey: true }))).toBe(
       "Super+Shift+D",
     );
   });
 
-  it("usa Cmd como CommandOrControl no macOS", () => {
-    expect(acceleratorFromEvent(ev("KeyT", { metaKey: true, altKey: true }), "macos")).toBe(
-      "CommandOrControl+Alt+T",
-    );
-    expect(acceleratorFromEvent(ev("KeyT", { ctrlKey: true }), "macos")).toBe("Control+T");
-  });
-
   it("espera a tecla principal enquanto só há modificadores", () => {
-    expect(acceleratorFromEvent(ev("ControlLeft", { ctrlKey: true }), "windows")).toBeNull();
-    expect(acceleratorFromEvent(ev("AltRight", { altKey: true }), "windows")).toBeNull();
-    expect(acceleratorFromEvent(ev(""), "windows")).toBeNull();
+    expect(acceleratorFromEvent(ev("ControlLeft", { ctrlKey: true }))).toBeNull();
+    expect(acceleratorFromEvent(ev("AltRight", { altKey: true }))).toBeNull();
+    expect(acceleratorFromEvent(ev(""))).toBeNull();
   });
 });
 
 describe("modifiersPreview", () => {
   it("mostra os modificadores seguros", () => {
-    expect(modifiersPreview(ev("ControlLeft", { ctrlKey: true, altKey: true }), "windows")).toBe(
+    expect(modifiersPreview(ev("ControlLeft", { ctrlKey: true, altKey: true }))).toBe(
       "Ctrl+Alt+…",
     );
-    expect(modifiersPreview(ev("KeyA"), "windows")).toBe("");
+    expect(modifiersPreview(ev("KeyA"))).toBe("");
   });
 });

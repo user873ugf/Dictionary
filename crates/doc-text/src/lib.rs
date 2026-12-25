@@ -2,7 +2,7 @@
 //! texto puro), `.docx` e `.pdf`.
 //!
 //! - Texto puro: UTF-8 ou UTF-16 (pelo BOM); sem BOM e sem ser UTF-8
-//!   válido, é lido como Windows-1252, o padrão do Bloco de Notas antigo.
+//!   válido, é lido como Windows-1252, comum em arquivos antigos.
 //! - `.docx`: o texto dos parágrafos de `word/document.xml`, um por linha.
 //! - `.pdf`: o texto das páginas pelo `pdf-extract`. As linhas quebradas no
 //!   meio de uma frase são juntadas (e as palavras hifenizadas no fim da
@@ -254,7 +254,7 @@ mod tests {
             .chain("ação".encode_utf16().flat_map(|u| u.to_le_bytes()))
             .collect();
         assert_eq!(decode_text(&utf16), "ação");
-        // "ação" no Windows-1252 (Bloco de Notas antigo).
+        // "ação" no Windows-1252.
         assert_eq!(decode_text(b"a\xE7\xE3o"), "ação");
     }
 

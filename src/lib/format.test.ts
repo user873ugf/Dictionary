@@ -6,20 +6,16 @@ import {
   pairLabel,
   formatShortcut,
   languageName,
-  methodLabel,
   packFileName,
   posLabel,
   queryKindLabel,
 } from "./format";
 
 describe("formatShortcut", () => {
-  it("usa Ctrl no Windows e no Linux", () => {
-    expect(formatShortcut("CommandOrControl+Alt+T", "windows")).toBe("Ctrl+Alt+T");
-    expect(formatShortcut("CommandOrControl+Alt+D", "linux")).toBe("Ctrl+Alt+D");
-  });
-
-  it("usa os símbolos do macOS", () => {
-    expect(formatShortcut("CommandOrControl+Alt+T", "macos")).toBe("⌘+⌥+T");
+  it("mostra os nomes das teclas do Linux", () => {
+    expect(formatShortcut("CommandOrControl+Alt+T")).toBe("Ctrl+Alt+T");
+    expect(formatShortcut("Super+Shift+D")).toBe("Super+Shift+D");
+    expect(formatShortcut("Control+T")).toBe("Ctrl+T");
   });
 });
 
@@ -34,22 +30,6 @@ describe("queryKindLabel", () => {
   it("descreve cada tipo de consulta", () => {
     expect(queryKindLabel("lookup")).toBe("Consultar no dicionário");
     expect(queryKindLabel("sentence")).toBe("Traduzir como frase");
-  });
-});
-
-describe("formatShortcut com teclas extras", () => {
-  it("mostra Win no Windows e Super no Linux", () => {
-    expect(formatShortcut("Super+Shift+D", "windows")).toBe("Win+Shift+D");
-    expect(formatShortcut("Super+Shift+D", "linux")).toBe("Super+Shift+D");
-    expect(formatShortcut("Control+T", "macos")).toBe("⌃+T");
-  });
-});
-
-describe("methodLabel", () => {
-  it("descreve o método de captura", () => {
-    expect(methodLabel("ui_automation")).toBe("lido via UI Automation");
-    expect(methodLabel("clipboard")).toBe("lido via Ctrl+C");
-    expect(methodLabel(null)).toBe("");
   });
 });
 

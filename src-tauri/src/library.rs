@@ -1,7 +1,7 @@
 //! Histórico, estatísticas e favoritos.
 //!
 //! O histórico fica em `history.sqlite` na pasta de dados do app
-//! (`%APPDATA%\io.github.user873ugf.dicionario` no Windows), pelo crate
+//! (`~/.local/share/io.github.user873ugf.dicionario`), pelo crate
 //! `history-core`: buscas no dicionário, traduções (popup, busca, aba
 //! Traduzir) e erros do corretor, um evento por linha, para as Estatísticas.
 //! O `history.json` da fase 6 é importado na primeira vez e renomeado para

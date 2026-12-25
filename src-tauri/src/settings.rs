@@ -2,7 +2,7 @@
 //!
 //! Tudo que é "decisão padrão fácil de mudar" fica aqui, num lugar só.
 //! O arquivo fica na pasta de configuração do app
-//! (`%APPDATA%\io.github.user873ugf.dicionario` no Windows). Campos que
+//! (`~/.config/io.github.user873ugf.dicionario`). Campos que
 //! faltarem no arquivo voltam ao padrão.
 
 use std::fs;
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 pub const FILE_NAME: &str = "settings.json";
 
 /// Atalho de traduzir o texto selecionado (formato de acelerador do Tauri).
-/// `CommandOrControl` vira Ctrl no Windows/Linux e Cmd no macOS.
+/// `CommandOrControl` é o Ctrl.
 pub const DEFAULT_TRANSLATE_SHORTCUT: &str = "CommandOrControl+Alt+T";
 
 /// Atalho de abrir o texto selecionado no dicionário.
@@ -158,7 +158,7 @@ impl MarkStyle {
 
 impl Default for MarkStyle {
     /// Linha reta e grossa com um fundo leve: diferente da onda vermelha
-    /// dos corretores do Windows, do navegador e do Word.
+    /// dos corretores do navegador e dos outros programas.
     fn default() -> Self {
         MarkStyle {
             visible: true,
@@ -239,9 +239,6 @@ pub struct MonitorSettings {
     pub idle_ms: u64,
     /// Aparência das marcas na tela, por tipo de erro.
     pub underline: UnderlineStyles,
-    /// Ler a imagem do campo (OCR do Windows) para achar as palavras quando
-    /// o app não informa a posição delas.
-    pub ocr: bool,
 }
 
 /// Pausa curta antes de verificar (tempo real: marca enquanto o usuário
@@ -260,7 +257,6 @@ impl Default for MonitorSettings {
                 .collect(),
             idle_ms: REALTIME_IDLE_MS,
             underline: UnderlineStyles::default(),
-            ocr: true,
         }
     }
 }
@@ -389,7 +385,7 @@ mod tests {
         assert_eq!(s.grammar, GrammarSettings::default());
         // O corretor no PC inteiro e o MCP começam desligados.
         assert!(!s.monitor.enabled);
-        assert!(s.monitor.excluded_apps.iter().any(|a| a == "KeePass.exe"));
+        assert!(s.monitor.excluded_apps.iter().any(|a| a == "keepassxc"));
         assert_eq!(s.mcp, mcp_core::Access::Off);
     }
 

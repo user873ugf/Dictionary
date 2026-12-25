@@ -61,7 +61,7 @@ impl Dictionary {
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
-        // mmap evita uma cópia por página lida (ajuda bastante no Windows).
+        // mmap evita uma cópia por página lida.
         conn.execute_batch(
             "PRAGMA query_only = ON; PRAGMA cache_size = -32000; PRAGMA mmap_size = 1073741824;",
         )?;
@@ -96,7 +96,7 @@ impl Dictionary {
 
     /// Uma consulta de aquecimento: lê do disco as páginas de cima dos
     /// índices e prepara as consultas, para a primeira busca de verdade não
-    /// pagar isso (no Windows, com o disco frio, eram dezenas de ms).
+    /// pagar isso (com o disco frio, dezenas de ms).
     fn warm_up(&self) {
         let word = match self.language {
             Language::En => "went",

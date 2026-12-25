@@ -86,8 +86,8 @@ pub fn existing_at(path: &Path) -> Option<Downloaded> {
 }
 
 fn agent() -> ureq::Agent {
-    // ring como provedor do rustls: compila no Windows sem NASM/CMake
-    // (o padrão, aws-lc-rs, exige). A falta de criptografia pós-quântica,
+    // ring como provedor do rustls: compila mais rápido que o padrão, o
+    // aws-lc-rs. A falta de criptografia pós-quântica,
     // motivo do aviso de obsoleto, não importa para baixar dados públicos.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();

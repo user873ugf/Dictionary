@@ -32,7 +32,6 @@ describe("flashcards", () => {
   it("rótulos e nomes de arquivo", () => {
     expect(sourceLabel("errors")).toBe("Erros do corretor");
     expect(sourceLabel("manual")).toBe("Manual");
-    expect(fileName("C:\\Users\\a\\Downloads\\x (2).csv")).toBe("x (2).csv");
-    expect(fileName("/home/a/x.csv")).toBe("x.csv");
+    expect(fileName("/home/a/Downloads/x (2).csv")).toBe("x (2).csv");
   });
 });

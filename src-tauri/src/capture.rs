@@ -20,8 +20,6 @@ pub struct CaptureResult {
     pub id: u64,
     pub action: Action,
     pub text: Option<String>,
-    /// `ui_automation`, `clipboard` ou `primary_selection`.
-    pub method: Option<&'static str>,
     pub truncated: bool,
     /// `lookup` (palavra/expressão) ou `sentence`.
     pub kind: &'static str,
@@ -61,7 +59,6 @@ fn build(
             action,
             kind: kind_label(&c.text),
             text: Some(c.text),
-            method: Some(c.method.as_str()),
             truncated: c.truncated,
             error: None,
             elapsed_ms,
@@ -70,7 +67,6 @@ fn build(
             id,
             action,
             text: None,
-            method: None,
             truncated: false,
             kind: "empty",
             error: match e {
@@ -123,12 +119,10 @@ mod tests {
     fn builds_result_from_capture() {
         let c = selection::Capture {
             text: "went".into(),
-            method: selection::Method::UiAutomation,
             truncated: false,
         };
         let r = build(3, Action::Dictionary, Ok(c), Duration::from_millis(12));
         assert_eq!(r.text.as_deref(), Some("went"));
-        assert_eq!(r.method, Some("ui_automation"));
         assert_eq!(r.kind, "lookup");
         assert_eq!(r.elapsed_ms, 12);
         assert_eq!(r.error, None);

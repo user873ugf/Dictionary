@@ -19,7 +19,7 @@
   import GrammarView from "./lib/components/GrammarView.svelte";
   import QueryView, { type Tab, type Timing } from "./lib/components/QueryView.svelte";
   import { openCheck } from "./lib/grammar";
-  import { formatMicros, formatMillis, methodLabel } from "./lib/format";
+  import { formatMicros, formatMillis } from "./lib/format";
   import { library } from "./lib/library.svelte";
   import { ShownRecorder } from "./lib/history";
 
@@ -323,7 +323,7 @@
       <span class="meta">
         {[
           capture?.text && shown.text === capture.text
-            ? `${methodLabel(capture.method)} · ${capture.elapsed_ms} ms`
+            ? `${capture.elapsed_ms} ms`
             : null,
           timing.searchUs != null ? `busca ${formatMicros(timing.searchUs)}` : null,
           timing.translateMs != null ? `tradução ${formatMillis(timing.translateMs)}` : null,

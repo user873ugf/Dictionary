@@ -134,13 +134,8 @@ fn is_reserved(s: &Shortcut) -> bool {
         || (s.mods == Modifiers::SUPER && s.key == Code::KeyL)
 }
 
-/// Checa um atalho sozinho. `os` é `std::env::consts::OS`.
-fn validate_one(
-    field: Action,
-    accelerator: &str,
-    os: &str,
-    report: &mut Report,
-) -> Option<Shortcut> {
+/// Checa um atalho sozinho.
+fn validate_one(field: Action, accelerator: &str, report: &mut Report) -> Option<Shortcut> {
     let s = match parse(accelerator) {
         Ok(s) => s,
         Err(e) => {
@@ -152,7 +147,7 @@ fn validate_one(
     if !s.mods.intersects(strong) && !is_function_key(s.key) {
         report.error(
             field,
-            "Use Ctrl, Alt ou Win junto com a tecla, senão o atalho atrapalha a digitação.",
+            "Use Ctrl, Alt ou Super junto com a tecla, senão o atalho atrapalha a digitação.",
         );
         return Some(s);
     }
@@ -169,37 +164,23 @@ fn validate_one(
              buscar…). Enquanto o app estiver aberto, elas deixam de funcionar neles.",
         );
     }
-    if s.mods.contains(Modifiers::SUPER) && os == "windows" {
-        report.warning(
-            field,
-            "O Windows usa muitos atalhos com a tecla Win; este pode já estar ocupado.",
-        );
-    }
-    if s.mods == Modifiers::CONTROL | Modifiers::ALT && is_abnt2_altgr_key(s.key) && os != "macos" {
+    if s.mods == Modifiers::CONTROL | Modifiers::ALT && is_abnt2_altgr_key(s.key) {
         report.warning(
             field,
             "No teclado ABNT2, Ctrl+Alt com essa tecla equivale a AltGr e digita um símbolo \
              (¹, ², /, ?, °…). O atalho vai impedir de digitá-lo.",
         );
     }
-    if os == "linux" && s.mods == Modifiers::CONTROL | Modifiers::ALT && s.key == Code::KeyT {
-        report.warning(field, "No Ubuntu/GNOME, Ctrl+Alt+T abre o terminal.");
-    }
     Some(s)
 }
 
 /// Checagem sem tocar no sistema: formato, combinações reservadas,
 /// conflitos conhecidos e atalhos repetidos.
-pub fn validate(shortcuts: &Shortcuts, os: &str) -> Report {
+pub fn validate(shortcuts: &Shortcuts) -> Report {
     let mut report = Report::default();
     let parsed: Vec<(Action, Option<Shortcut>)> = Action::ALL
         .into_iter()
-        .map(|a| {
-            (
-                a,
-                validate_one(a, accelerator(shortcuts, a), os, &mut report),
-            )
-        })
+        .map(|a| (a, validate_one(a, accelerator(shortcuts, a), &mut report)))
         .collect();
     for (i, (action, s)) in parsed.iter().enumerate() {
         let Some(s) = s else { continue };
@@ -275,7 +256,7 @@ pub fn status<R: Runtime>(app: &AppHandle<R>) -> Report {
 
 /// Testa se os atalhos podem ser registrados (sem trocar os atuais).
 pub fn check_available<R: Runtime>(app: &AppHandle<R>, shortcuts: &Shortcuts) -> Report {
-    let mut report = validate(shortcuts, std::env::consts::OS);
+    let mut report = validate(shortcuts);
     if !report.is_ok() {
         return report;
     }
@@ -303,7 +284,7 @@ pub fn check_available<R: Runtime>(app: &AppHandle<R>, shortcuts: &Shortcuts) ->
 /// Registra os atalhos novos no lugar dos atuais. Se algum falhar, volta
 /// aos anteriores e devolve os erros.
 pub fn apply<R: Runtime>(app: &AppHandle<R>, shortcuts: &Shortcuts) -> Result<(), Report> {
-    let report = validate(shortcuts, std::env::consts::OS);
+    let report = validate(shortcuts);
     if !report.is_ok() {
         return Err(report);
     }
@@ -413,35 +394,25 @@ mod tests {
         }
     }
 
-    // `CommandOrControl` vira Cmd (Super) quando os testes rodam no macOS,
-    // então os testes que dependem dele usam o sistema em que rodam.
-    const HOST: &str = std::env::consts::OS;
-
     #[test]
-    fn defaults_are_valid_without_warnings_on_windows_and_macos() {
-        let r = validate(&Shortcuts::default(), HOST);
+    fn defaults_are_valid_without_warnings() {
+        let r = validate(&Shortcuts::default());
         assert!(r.is_ok());
-        if HOST == "linux" {
-            // Ctrl+Alt+T abre o terminal no GNOME.
-            assert_eq!(r.warnings.len(), 1);
-            assert_eq!(r.warnings[0].field, Action::Translate);
-        } else {
-            assert_eq!(r.warnings, vec![]);
-        }
+        assert_eq!(r.warnings, vec![]);
     }
 
     #[test]
     fn invalid_and_bare_keys_are_errors() {
-        let r = validate(&pair("Ctrl+Banana", "T"), "windows");
+        let r = validate(&pair("Ctrl+Banana", "T"));
         assert_eq!(r.errors.len(), 2);
-        let r = validate(&pair("Shift+T", "F8"), "windows");
+        let r = validate(&pair("Shift+T", "F8"));
         assert_eq!(r.errors.len(), 1);
         assert_eq!(r.errors[0].field, Action::Translate);
     }
 
     #[test]
     fn same_shortcut_twice_is_an_error_even_if_spelled_differently() {
-        let r = validate(&pair("CommandOrControl+Alt+T", "CmdOrCtrl+Alt+T"), HOST);
+        let r = validate(&pair("CommandOrControl+Alt+T", "CmdOrCtrl+Alt+T"));
         assert_eq!(r.errors.len(), 1);
         assert_eq!(r.errors[0].field, Action::Dictionary);
     }
@@ -450,28 +421,26 @@ mod tests {
     fn check_shortcut_cannot_repeat_the_others() {
         let mut s = pair("Ctrl+Alt+T", "Ctrl+Alt+D");
         s.check = "Ctrl+Alt+T".into();
-        let r = validate(&s, "windows");
+        let r = validate(&s);
         assert_eq!(r.errors.len(), 1);
         assert_eq!(r.errors[0].field, Action::Check);
         s.check = "Banana".into();
-        let r = validate(&s, "windows");
+        let r = validate(&s);
         assert_eq!(r.errors[0].field, Action::Check);
     }
 
     #[test]
     fn reserved_combinations_are_errors() {
         for acc in ["Ctrl+Alt+Delete", "Alt+F4", "Alt+Tab", "Super+L"] {
-            let r = validate(&pair(acc, "Ctrl+Alt+D"), "windows");
+            let r = validate(&pair(acc, "Ctrl+Alt+D"));
             assert!(!r.is_ok(), "{acc} deveria ser recusado");
         }
     }
 
     #[test]
     fn common_conflicts_are_warnings() {
-        let r = validate(&pair("Ctrl+C", "Ctrl+Alt+2"), "windows");
+        let r = validate(&pair("Ctrl+C", "Ctrl+Alt+2"));
         assert!(r.is_ok());
         assert_eq!(r.warnings.len(), 2);
-        let r = validate(&pair("Super+T", "Ctrl+Alt+D"), "windows");
-        assert_eq!(r.warnings.len(), 1);
     }
 }

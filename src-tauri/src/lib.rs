@@ -14,7 +14,6 @@ mod library;
 mod mcp;
 mod mcp_flashcards;
 mod monitor;
-mod overlay;
 mod popup;
 mod settings;
 mod shortcuts;
@@ -61,8 +60,6 @@ pub struct SettingsState {
 pub struct AppInfo {
     pub name: &'static str,
     pub version: &'static str,
-    pub os: &'static str,
-    pub selection_backend: String,
     pub settings: Settings,
 }
 
@@ -70,8 +67,6 @@ pub fn app_info(settings: Settings) -> AppInfo {
     AppInfo {
         name: "Dicionário",
         version: env!("CARGO_PKG_VERSION"),
-        os: std::env::consts::OS,
-        selection_backend: format!("{:?}", selection::detect()),
         settings,
     }
 }
@@ -123,7 +118,6 @@ struct SettingsView {
     status: Report,
     /// Estado real do início automático no sistema.
     autostart_enabled: Option<bool>,
-    os: &'static str,
 }
 
 #[tauri::command]
@@ -133,7 +127,6 @@ fn get_settings(app: AppHandle) -> SettingsView {
         defaults: Settings::default(),
         status: shortcuts::status(&app),
         autostart_enabled: app.autolaunch().is_enabled().ok(),
-        os: std::env::consts::OS,
     }
 }
 
@@ -149,7 +142,7 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<Report, Report> {
     let state = app.state::<SettingsState>();
     let old = state.current.lock().unwrap().clone();
 
-    let mut report = shortcuts::validate(&settings.shortcuts, std::env::consts::OS);
+    let mut report = shortcuts::validate(&settings.shortcuts);
     if !report.is_ok() {
         return Err(report);
     }
@@ -217,9 +210,8 @@ fn open_check(app: AppHandle, text: String) {
     let _ = app.emit_to("main", "check-text", text);
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // `Dicionario.exe --mcp`: aberto pelo Claude Desktop (ou outro cliente
+    // `dicionario --mcp`: aberto pelo Claude Desktop (ou outro cliente
     // MCP) só para ligar o stdio ao app; não abre janela.
     if mcp::is_proxy_invocation() {
         mcp::run_proxy();
@@ -256,7 +248,6 @@ pub fn run() {
         .manage(translator::SharedTranslator::default())
         .manage(grammar::SharedGrammar::default())
         .manage(monitor::MonitorState::default())
-        .manage(overlay::OverlayState::default())
         .setup(|app| {
             let handle = app.handle();
             let path = app.path().app_config_dir()?.join(settings::FILE_NAME);
@@ -353,13 +344,6 @@ pub fn run() {
             grammar::grammar_set_rule,
             monitor::monitor_status,
             monitor::monitor_set_paused,
-            monitor::monitor_recheck,
-            overlay::balloon_hide,
-            overlay::overlay_marks,
-            overlay::balloon_issue,
-            overlay::badge_count,
-            overlay::balloon_fit,
-            overlay::badge_open,
             mcp::mcp_status,
             mcp::mcp_add_to_claude,
         ])

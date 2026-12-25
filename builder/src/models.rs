@@ -48,8 +48,8 @@ pub const MODELS: &[ModelSource] = &[
 /// Pacotes Python do conversor.
 const PIP_PACKAGES: &[&str] = &["ctranslate2", "transformers", "sentencepiece", "torch"];
 
-/// Índice do PyTorch só de CPU. No Linux, o PyTorch do PyPI vem com CUDA
-/// (alguns GB); no Windows e no Mac o do PyPI já é só de CPU.
+/// Índice do PyTorch só de CPU. O PyTorch do PyPI vem com CUDA
+/// (alguns GB).
 const TORCH_CPU_INDEX: &str = "https://download.pytorch.org/whl/cpu";
 
 /// Arquivo que marca o ambiente virtual como pronto.
@@ -65,22 +65,14 @@ pub fn models_dir(data_dir: &Path) -> PathBuf {
 
 /// Um executável do ambiente virtual (`python`, `ct2-transformers-converter`).
 fn venv_exe(venv: &Path, name: &str) -> PathBuf {
-    if cfg!(windows) {
-        venv.join("Scripts").join(format!("{name}.exe"))
-    } else {
-        venv.join("bin").join(name)
-    }
+    venv.join("bin").join(name)
 }
 
-/// Acha um Python 3 no PATH (`python`, `python3` ou o `py` do Windows).
+/// Acha um Python 3 no PATH (`python` ou `python3`).
 fn find_python(explicit: Option<&str>) -> Result<Vec<String>> {
     let candidates: Vec<Vec<String>> = match explicit {
         Some(p) => vec![vec![p.to_string()]],
-        None => vec![
-            vec!["python".into()],
-            vec!["python3".into()],
-            vec!["py".into(), "-3".into()],
-        ],
+        None => vec![vec!["python".into()], vec!["python3".into()]],
     };
     for cmd in candidates {
         let out = Command::new(&cmd[0])
@@ -98,8 +90,7 @@ fn find_python(explicit: Option<&str>) -> Result<Vec<String>> {
         }
     }
     bail!(
-        "Python 3 não encontrado. Instale o Python 3.10 ou mais novo (https://www.python.org/downloads/, \
-         marcando \"Add python.exe to PATH\") ou passe o caminho com --python"
+        "Python 3 não encontrado. Instale com `sudo pacman -S python` ou passe o caminho com --python"
     )
 }
 

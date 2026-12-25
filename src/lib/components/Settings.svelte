@@ -76,7 +76,6 @@
         draft = structuredClone(v.settings);
         // Configuração antiga, sem a aparência das marcas.
         draft.monitor.underline = { ...defaultStyles(), ...(draft.monitor.underline ?? {}) };
-        draft.monitor.ocr ??= true;
         // Mostra logo os problemas do registro feito ao abrir o app.
         check = v.status;
       })
@@ -151,7 +150,6 @@
         <ShortcutInput
           {label}
           value={draft.shortcuts[field]}
-          os={view.os}
           invalid={issuesFor(field, check.errors).length > 0}
           onchange={(v) => setShortcut(field, v)}
         />
@@ -171,7 +169,7 @@
     <h2>Sistema</h2>
     <label class="toggle">
       <input type="checkbox" bind:checked={draft.autostart} onchange={() => (saved = null)} />
-      Iniciar com o {view.os === "windows" ? "Windows" : "sistema"} (fica só na bandeja)
+      Iniciar com o sistema (fica só na bandeja)
     </label>
     {#if view.autostart_enabled !== null && view.autostart_enabled !== view.settings.autostart}
       <p class="issue warning">
@@ -261,15 +259,13 @@
 
   <section class="card">
     <h2>Corretor no PC inteiro</h2>
-    {#if view && view.os !== "windows"}
-      <p class="help">Por enquanto só funciona no Windows.</p>
-    {/if}
+    <p class="help">Ainda não lê os programas do Linux: a leitura e as marcas estão sendo refeitas.</p>
     <label class="toggle">
       <input type="checkbox" bind:checked={draft.monitor.enabled} onchange={() => (saved = null)} />
       Acompanhar o que eu escrevo em qualquer app e apontar os erros
     </label>
     <p class="help after">
-      O app lê só o campo em que você está digitando (pela acessibilidade do Windows), quando você
+      O app lê só o campo em que você está digitando (pela acessibilidade do sistema), quando você
       para de digitar, e corrige cada frase no idioma dela. Não é um registro de teclas: o texto fica
       só na memória durante a verificação e é descartado; nada vai para o disco nem sai do
       computador. Campos de senha e de cartão ou código nunca são lidos. Dá para pausar pelo ícone
@@ -288,16 +284,7 @@
     </label>
     <p class="help after">
       Já vêm os gerenciadores de senhas. Para achar o nome de um app, abra-o com o modo de teste
-      ligado: o nome aparece na aba Corrigir (ex.: <code>WhatsApp.exe</code>, <code>chrome.exe</code>).
-    </p>
-    <label class="toggle spaced">
-      <input type="checkbox" bind:checked={draft.monitor.ocr} onchange={() => (saved = null)} />
-      Ler a imagem do campo (OCR) quando o app não informar onde estão as palavras
-    </label>
-    <p class="help after">
-      Alguns apps deixam ler o texto mas não dizem onde cada palavra está na tela. Com esta opção, o
-      app tira uma foto só do campo em que você escreve, lê as palavras com o OCR do próprio Windows
-      (offline) e descarta a imagem na hora. Nada é salvo. As janelas do Dicionário ficam fora da foto.
+      ligado: o nome aparece na aba Corrigir (ex.: <code>obsidian</code>, <code>brave</code>).
     </p>
     <h3 class="sub">Aparência das marcas</h3>
     <p class="help">

@@ -16,14 +16,8 @@ ct2 = ["dep:ct2rs", "dep:sentencepiece", "dep:anyhow"]
 dict-core.workspace = true
 serde.workspace = true
 anyhow = { version = "1", optional = true }
-
 # Ruy faz as multiplicações int8 na CPU sem precisar de MKL nem de OpenBLAS.
-[target.'cfg(not(target_os = "macos"))'.dependencies]
 ct2rs = { version = "0.12", default-features = false, features = ["ruy"], optional = true }
-
-# No Mac, o Accelerate da Apple é o caminho rápido (e Ruy para o int8).
-[target.'cfg(target_os = "macos")'.dependencies]
-ct2rs = { version = "0.12", default-features = false, features = ["ruy", "accelerate"], optional = true }
 
 [dependencies.sentencepiece]
 version = "0.14"

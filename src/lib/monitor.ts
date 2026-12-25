@@ -29,10 +29,6 @@ export type Watch =
       control: string;
       /** Erros na última verificação deste texto. */
       errors: number;
-      /** Erros sublinhados na tela agora. */
-      marked: number;
-      /** O app deu a posição das palavras (sem isso, não há sublinhado). */
-      positions: boolean;
     }
   | { state: "checking"; app: string }
   | { state: "error"; message: string };
@@ -78,10 +74,7 @@ export function describeStatus(s: MonitorStatus): string {
     case "watching": {
       const base = `Lendo ${s.app} (${s.control}).`;
       if (!s.errors) return `${base} Verifica quando você para de digitar.`;
-      const errors = s.errors === 1 ? "1 erro" : `${s.errors} erros`;
-      if (!s.positions)
-        return `${base} ${errors}, sem sublinhado: este app não informa a posição das palavras.`;
-      return `${base} ${errors}, ${s.marked} sublinhado${s.marked === 1 ? "" : "s"} na tela.`;
+      return `${base} ${s.errors === 1 ? "1 erro" : `${s.errors} erros`}.`;
     }
     case "checking":
       return `Verificando o texto em ${s.app}…`;
@@ -111,10 +104,4 @@ export function countLanguages(
   const counts = new Map<string | null, number>();
   for (const l of languages) counts.set(l, (counts.get(l) ?? 0) + 1);
   return counts;
-}
-
-/** Texto do selo: "1 erro", "3 erros", "99+ erros". */
-export function badgeLabel(count: number): string {
-  if (count === 1) return "1 erro";
-  return `${count > 99 ? "99+" : count} erros`;
 }

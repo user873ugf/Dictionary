@@ -3,7 +3,7 @@
 //! - O app, com o MCP ligado, abre um [`Listener`] em `127.0.0.1` numa porta
 //!   livre e grava a porta e uma chave aleatória no [arquivo de
 //!   conexão](CONNECTION_FILE), na pasta de dados do app.
-//! - O cliente (Claude Desktop) abre `dicionario.exe --mcp`, que roda
+//! - O cliente (Claude Desktop) abre `dicionario --mcp`, que roda
 //!   [`run_proxy`]: lê o arquivo, conecta, manda a chave na primeira linha e
 //!   depois só copia as linhas do stdin para o app e as respostas para o
 //!   stdout. Se o app estiver fechado, abre-o na bandeja e espera.
@@ -61,19 +61,12 @@ pub fn now_ms() -> u64 {
 }
 
 /// A pasta de dados do app sem o Tauri, igual ao `app_data_dir()` dele:
-/// `%APPDATA%\<id>` no Windows, `~/Library/Application Support/<id>` no
-/// macOS e `$XDG_DATA_HOME/<id>` (ou `~/.local/share/<id>`) no Linux.
+/// `$XDG_DATA_HOME/<id>`, ou `~/.local/share/<id>`.
 pub fn app_data_dir(identifier: &str) -> Option<PathBuf> {
-    let base = if cfg!(windows) {
-        std::env::var_os("APPDATA").map(PathBuf::from)
-    } else if cfg!(target_os = "macos") {
-        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
-    } else {
-        std::env::var_os("XDG_DATA_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-    }?;
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
     Some(base.join(identifier))
 }
 

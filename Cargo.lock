@@ -1450,7 +1450,6 @@ version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
- "windows",
 ]
 
 [[package]]
@@ -1870,7 +1869,6 @@ dependencies = [
  "sha2 0.10.9",
  "tar",
  "ureq",
- "windows",
  "zip",
 ]
 
@@ -3761,7 +3759,6 @@ name = "selection"
 version = "0.0.1"
 dependencies = [
  "arboard",
- "windows",
 ]
 
 [[package]]
