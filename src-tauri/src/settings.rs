@@ -172,6 +172,42 @@ impl Default for MarkStyle {
     }
 }
 
+impl MarkStyle {
+    /// Estilo para a camada do sublinhado, em pixels físicos (`scale` é a
+    /// escala do monitor). `None` se o tipo está escondido ou não desenha
+    /// nada.
+    pub fn paint_style(&self, scale: f64) -> Option<focus_text::paint::PaintStyle> {
+        use focus_text::paint::LineKind;
+        let s = self.clone().clamped();
+        let line = match s.line {
+            LineStyle::Wavy => LineKind::Wavy,
+            LineStyle::Straight => LineKind::Straight,
+            LineStyle::Dotted => LineKind::Dotted,
+            LineStyle::Dashed => LineKind::Dashed,
+            LineStyle::Double => LineKind::Double,
+            LineStyle::None => LineKind::None,
+        };
+        let alpha = |percent: u8| (percent as u32 * 255 / 100) as u8;
+        let style = focus_text::paint::PaintStyle {
+            color: focus_text::paint::parse_hex(&s.color),
+            line,
+            thickness: ((s.thickness as f64 * scale).round() as u32).max(1),
+            line_alpha: if line == LineKind::None {
+                0
+            } else {
+                alpha(s.line_opacity)
+            },
+            background_alpha: if s.background {
+                alpha(s.background_opacity)
+            } else {
+                0
+            },
+        };
+        let draws = style.line_alpha > 0 || style.background_alpha > 0;
+        (s.visible && draws).then_some(style)
+    }
+}
+
 /// Aparência de cada tipo de erro (as mesmas cores da aba Corrigir).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -408,6 +444,27 @@ mod tests {
         // Arquivos antigos, sem a lista, ficam com português e inglês.
         let old: GrammarSettings = serde_json::from_str(r#"{"picky":true}"#).unwrap();
         assert_eq!(old.languages, ["pt", "en"]);
+    }
+
+    #[test]
+    fn mark_style_to_paint_style() {
+        let s = MarkStyle::default();
+        let p = s.paint_style(1.5).unwrap();
+        assert_eq!(p.color, [0xe5, 0x39, 0x35]);
+        assert_eq!(p.thickness, 5);
+        assert_eq!(p.line_alpha, 229);
+        assert_eq!(p.background_alpha, 38);
+        let hidden = MarkStyle {
+            visible: false,
+            ..MarkStyle::default()
+        };
+        assert!(hidden.paint_style(1.0).is_none());
+        let nothing = MarkStyle {
+            line: LineStyle::None,
+            background: false,
+            ..MarkStyle::default()
+        };
+        assert!(nothing.paint_style(1.0).is_none());
     }
 
     #[test]

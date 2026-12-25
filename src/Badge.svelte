@@ -41,8 +41,9 @@
     align-items: center;
     justify-content: center;
     gap: 0.35rem;
-    border: 1px solid color-mix(in srgb, var(--c) 70%, transparent);
-    border-radius: 999px;
+    border: none;
+    border-left: 4px solid var(--c);
+    border-radius: 0;
     background: color-mix(in srgb, var(--c) 14%, #fff);
     color: #222;
     font: 600 0.8rem system-ui, sans-serif;

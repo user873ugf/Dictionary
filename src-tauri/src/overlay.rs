@@ -1,10 +1,10 @@
 //! Sublinhado e balão do corretor no PC inteiro (fase 8C).
 //!
-//! - `overlay`: janela transparente, sem borda, sempre no topo, que não
-//!   recebe foco nem cliques (os cliques passam para o app de baixo). Fica
-//!   sobre o campo em que o usuário digita e desenha uma onda vermelha (na cor
-//!   do tipo de erro) sob cada trecho marcado. Nada do que o usuário escreveu
-//!   é alterado.
+//! - Sublinhado: camada desenhada direto pelo Windows ([`focus_text::MarkLayer`],
+//!   uma janela em camadas, sem WebView), que não recebe foco nem cliques e
+//!   anda junto com a janela do app. Antes era uma janela WebView
+//!   transparente, que às vezes ficava preta e corria atrás da janela ao
+//!   arrastar. Nada do que o usuário escreveu é alterado.
 //! - `balloon`: janela pequena, que também não rouba o foco, com a explicação
 //!   do erro em que o usuário clicou (o cursor de texto parado dentro dele):
 //!   tipo, regra, correção e link para o verbete.
@@ -22,15 +22,14 @@ use tauri::{
     WebviewWindow, WebviewWindowBuilder,
 };
 
-pub const OVERLAY: &str = "overlay";
 pub const BALLOON: &str = "balloon";
 pub const BADGE: &str = "badge";
 pub const BADGE_EVENT: &str = "badge-count";
-pub const MARKS_EVENT: &str = "overlay-marks";
 pub const BALLOON_EVENT: &str = "balloon-issue";
 
-/// Folga abaixo do campo para a onda da última linha (pixels físicos).
-const BOTTOM_PAD: i32 = 6;
+/// Folga abaixo do campo para a linha da última linha de texto (pixels
+/// físicos): cabe a onda mais grossa a 200%.
+const BOTTOM_PAD: i32 = 40;
 /// Tamanho do balão em pixels lógicos.
 const BALLOON_W: f64 = 380.0;
 const BALLOON_H: f64 = 260.0;
@@ -44,7 +43,8 @@ const BADGE_MARGIN: f64 = 6.0;
 /// e ainda não ouviam os eventos.
 #[derive(Default)]
 pub struct OverlayState {
-    marks: std::sync::Mutex<Vec<Mark>>,
+    /// Camada do sublinhado (criada na primeira vez).
+    layer: std::sync::Mutex<Option<focus_text::MarkLayer>>,
     balloon: std::sync::Mutex<Option<BalloonIssue>>,
     /// Trecho (ou selo) ao lado do qual o balão abriu, para reposicioná-lo
     /// quando ele muda de altura.
@@ -157,8 +157,6 @@ fn window<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<WebviewWindow<R
     if let Some(w) = app.get_webview_window(label) {
         return Some(w);
     }
-    let overlay = label == OVERLAY;
-    let transparent = overlay || label == BADGE;
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .title("Dicionário")
         .decorations(false)
@@ -168,16 +166,10 @@ fn window<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<WebviewWindow<R
         .focused(false)
         .focusable(false)
         .visible(false)
-        .shadow(!transparent)
-        .transparent(transparent)
+        .shadow(true)
         .inner_size(BALLOON_W, BALLOON_H);
     match builder.build() {
-        Ok(w) => {
-            if overlay {
-                let _ = w.set_ignore_cursor_events(true);
-            }
-            Some(w)
-        }
+        Ok(w) => Some(w),
         Err(e) => {
             eprintln!("corretor global: janela {label}: {e}");
             None
@@ -185,35 +177,59 @@ fn window<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<WebviewWindow<R
     }
 }
 
-/// Mostra o sublinhado sobre `area` (pixels físicos da tela).
-pub fn show_marks<R: Runtime>(app: &AppHandle<R>, area: Rect, marks: &[Mark]) {
-    let Some(w) = window(app, OVERLAY) else {
+/// Roda `f` com a camada do sublinhado (criada na primeira vez).
+fn with_layer<R: Runtime>(app: &AppHandle<R>, f: impl FnOnce(&focus_text::MarkLayer)) {
+    let Some(st) = app.try_state::<OverlayState>() else {
         return;
     };
-    let _ = w.set_position(PhysicalPosition::new(area.left, area.top));
-    let _ = w.set_size(PhysicalSize::new(
-        area.width.max(1) as u32,
-        area.height.max(1) as u32,
-    ));
-    if let Some(st) = app.try_state::<OverlayState>() {
-        *st.marks.lock().unwrap() = marks.to_vec();
+    let mut layer = st.layer.lock().unwrap();
+    if layer.is_none() {
+        *layer = focus_text::MarkLayer::new();
     }
-    let payload = MarksPayload {
-        marks: marks.to_vec(),
-        styles: crate::monitor::underline_styles(app),
-    };
-    let _ = app.emit_to(OVERLAY, MARKS_EVENT, payload);
-    if !w.is_visible().unwrap_or(false) {
-        show_quietly(&w);
+    if let Some(l) = layer.as_ref() {
+        f(l);
     }
 }
 
-/// O que a janela do sublinhado desenha: os trechos e a aparência de cada
-/// tipo de erro (das Configurações).
-#[derive(Debug, Clone, Serialize)]
-pub struct MarksPayload {
-    pub marks: Vec<Mark>,
-    pub styles: crate::settings::UnderlineStyles,
+/// Mostra o sublinhado sobre `area` (pixels físicos da tela), com a
+/// aparência de cada tipo de erro escolhida nas Configurações.
+pub fn show_marks<R: Runtime>(app: &AppHandle<R>, area: Rect, marks: &[Mark]) {
+    let styles = crate::monitor::underline_styles(app);
+    let scale =
+        monitor_at(app, area.left + area.width / 2, area.top).map_or(1.0, |(scale, _)| scale);
+    let paint: Vec<_> = marks
+        .iter()
+        .filter_map(|m| {
+            Some(focus_text::paint::PaintMark {
+                rects: m.rects.clone(),
+                style: styles.get(m.category).paint_style(scale)?,
+            })
+        })
+        .collect();
+    with_layer(app, |l| {
+        if paint.is_empty() {
+            l.hide();
+        } else {
+            l.show(area, paint);
+        }
+    });
+}
+
+/// Faz o sublinhado e o selo seguirem a janela `window` do app quando ela
+/// é arrastada.
+pub fn follow<R: Runtime>(app: &AppHandle<R>, window: Option<isize>) {
+    let Some(window) = window else {
+        return;
+    };
+    #[allow(unused_mut)]
+    let mut companions = Vec::new();
+    #[cfg(windows)]
+    if let Some(w) = app.get_webview_window(BADGE)
+        && let Ok(h) = w.hwnd()
+    {
+        companions.push(h.0 as isize);
+    }
+    with_layer(app, |l| l.follow(window, companions));
 }
 
 /// Mostra a janela sem tirar o foco do app em que o usuário digita. Sem
@@ -248,19 +264,7 @@ fn hide_quietly<R: Runtime>(w: &WebviewWindow<R>) {
 }
 
 pub fn hide_marks<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(w) = app.get_webview_window(OVERLAY)
-        && w.is_visible().unwrap_or(false)
-    {
-        let _ = app.emit_to(
-            OVERLAY,
-            MARKS_EVENT,
-            MarksPayload {
-                marks: Vec::new(),
-                styles: crate::monitor::underline_styles(app),
-            },
-        );
-        hide_quietly(&w);
-    }
+    with_layer(app, |l| l.hide());
 }
 
 /// Erros mostrados no balão (sem a frase): todos os do campo, abertos no
@@ -396,15 +400,6 @@ pub fn hide_all<R: Runtime>(app: &AppHandle<R>) {
     hide_badge(app);
 }
 
-/// Sublinhado atual (a janela pede ao abrir).
-#[tauri::command]
-pub fn overlay_marks(app: AppHandle) -> MarksPayload {
-    MarksPayload {
-        marks: app.state::<OverlayState>().marks.lock().unwrap().clone(),
-        styles: crate::monitor::underline_styles(&app),
-    }
-}
-
 /// Erro atual do balão (a janela pede ao abrir).
 #[tauri::command]
 pub fn balloon_issue(app: AppHandle) -> Option<BalloonIssue> {
@@ -488,7 +483,7 @@ mod tests {
             (2, Category::Style, vec![r(110, 300, 40, 18)]),
         ];
         let (window, marks) = layout(field, &spans).unwrap();
-        assert_eq!(window, r(100, 200, 300, 66));
+        assert_eq!(window, r(100, 200, 300, 100));
         assert_eq!(marks.len(), 2);
         assert_eq!(marks[0].rects, [r(10, 10, 40, 18)]);
         assert_eq!(marks[1].rects, [r(280, 10, 20, 18), r(0, 30, 20, 18)]);
@@ -504,7 +499,7 @@ mod tests {
             (1, Category::Spelling, vec![r(50, 30, 10, 10)]),
         ];
         let (window, marks) = layout(Rect::default(), &spans).unwrap();
-        assert_eq!(window, r(10, 10, 50, 36));
+        assert_eq!(window, r(10, 10, 50, 70));
         assert_eq!(marks[1].rects, [r(40, 20, 10, 10)]);
     }
 

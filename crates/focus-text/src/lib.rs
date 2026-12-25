@@ -19,6 +19,10 @@
 //! mudar por um tempo ([`Watcher::idle`]), e só se ele mudou desde a última
 //! verificação. Ele guarda um hash do texto, não o texto.
 
+pub mod paint;
+
+#[cfg(windows)]
+mod layer;
 #[cfg(windows)]
 mod windows;
 
@@ -224,6 +228,68 @@ impl Reader {
         #[cfg(windows)]
         {
             self.inner.kept(key)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = key;
+            None
+        }
+    }
+}
+
+/// Camada das marcas: janela transparente desenhada direto pelo sistema,
+/// que não recebe cliques nem foco e anda junto com a janela do app. Só no
+/// Windows; nos outros sistemas [`MarkLayer::new`] devolve `None`.
+pub struct MarkLayer {
+    #[cfg(windows)]
+    inner: layer::Layer,
+}
+
+impl MarkLayer {
+    pub fn new() -> Option<MarkLayer> {
+        #[cfg(windows)]
+        {
+            Some(MarkLayer {
+                inner: layer::Layer::new()?,
+            })
+        }
+        #[cfg(not(windows))]
+        {
+            None
+        }
+    }
+
+    /// Desenha `marks` (retângulos relativos a `area`) sobre `area`, em
+    /// pixels físicos da tela.
+    pub fn show(&self, area: Rect, marks: Vec<paint::PaintMark>) {
+        #[cfg(windows)]
+        self.inner.show(area, marks);
+        #[cfg(not(windows))]
+        let _ = (area, marks);
+    }
+
+    pub fn hide(&self) {
+        #[cfg(windows)]
+        self.inner.hide();
+    }
+
+    /// Segue a janela `window` do app: quando ela anda, a camada e as
+    /// `companions` (o selo) andam junto na hora.
+    pub fn follow(&self, window: isize, companions: Vec<isize>) {
+        #[cfg(windows)]
+        self.inner.follow(window, companions);
+        #[cfg(not(windows))]
+        let _ = (window, companions);
+    }
+}
+
+impl Reader {
+    /// Janela principal do app do campo `key` (a que estava em primeiro
+    /// plano quando ele foi lido), para a camada seguir.
+    pub fn field_window(&self, key: FieldKey) -> Option<isize> {
+        #[cfg(windows)]
+        {
+            self.inner.field_window(key)
         }
         #[cfg(not(windows))]
         {

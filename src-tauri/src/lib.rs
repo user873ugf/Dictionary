@@ -355,7 +355,6 @@ pub fn run() {
             monitor::monitor_set_paused,
             monitor::monitor_recheck,
             overlay::balloon_hide,
-            overlay::overlay_marks,
             overlay::balloon_issue,
             overlay::badge_count,
             overlay::balloon_fit,

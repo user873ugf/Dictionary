@@ -249,6 +249,12 @@ impl Reader {
         }
     }
 
+    pub(crate) fn field_window(&self, key: FieldKey) -> Option<isize> {
+        self.kept_root(key)
+            .filter(|h| !h.is_invalid())
+            .map(|h| h.0 as isize)
+    }
+
     fn kept_root(&self, key: FieldKey) -> Option<HWND> {
         self.kept
             .borrow()

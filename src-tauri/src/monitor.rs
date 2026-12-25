@@ -416,6 +416,8 @@ fn record_errors(
 
 /// Atualiza o sublinhado e o balão do campo verificado.
 fn refresh_marks(app: &AppHandle, reader: &Reader, shown: &mut Shown) {
+    // A camada e o selo seguem a janela do app quando ela é arrastada.
+    overlay::follow(app, reader.field_window(shown.key));
     let ocr = monitor_settings(app).ocr;
     let Some(located) = reader.locate(shown.key, &shown.spans, &shown.text, ocr) else {
         // Uma resposta perdida não apaga a marca: só várias seguidas.
