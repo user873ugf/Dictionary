@@ -94,6 +94,7 @@ crates/
   focus-text/           # regras de leitura do campo em foco para o corretor no PC inteiro
 builder/                # CLI que gera os pacotes .sqlite (fase 2)
 data/                   # dumps e pacotes gerados (fora do Git)
+prova-linux/            # prova de conceito no Hyprland: leitor AT-SPI e plugin (veja o README dela)
 docs/                   # decisões e arquitetura
 .github/workflows/      # CI
 ```

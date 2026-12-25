@@ -20,3 +20,7 @@ vite.config.ts.timestamp-*
 !.vscode/extensions.json
 .env
 .env.*
+
+# Prova de conceito no Hyprland
+prova-linux/leitor/target/
+prova-linux/plugin/*.so
