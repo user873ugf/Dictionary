@@ -87,6 +87,11 @@ Observações:
   sozinho.
 - Ao rolar ou mudar o tamanho da janela, as marcas somem e voltam quando o texto para no lugar, para
   nunca apontarem a palavra errada.
+- O selo fica dentro do campo, à direita. Ao lado do campo ele cobria os botões das caixas de mensagem
+  (o de enviar do Claude, por exemplo). Se o texto chega até ali, ele vai para cima do campo.
+- O Chromium não informa a posição das palavras na barra de endereço, só a do campo. O app mede o
+  texto com a mesma fonte (a da interface do sistema, em 14 px, tamanho fixo no Chromium). Só vale
+  para essa barra, reconhecida pela classe `OmniboxViewViews`.
 
 ## Atalhos, popup e início automático no Hyprland
 

@@ -4,6 +4,7 @@
 //! bandeja; o popup (`popup`) abre perto do cursor quando um atalho dispara.
 //! Fechar qualquer janela só a esconde; o app sai pelo menu da bandeja.
 
+mod address_bar;
 mod audio;
 mod autostart;
 mod balloon;

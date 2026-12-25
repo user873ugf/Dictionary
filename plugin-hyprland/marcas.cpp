@@ -103,47 +103,67 @@ static void desenharMarca(cairo_t* cr, const SMarca& marca) {
     }
 }
 
+// Mesmo desenho da prévia nas Configurações (src/lib/badge.ts). As medidas são
+// proporcionais à altura.
 static void desenharSelo(cairo_t* cr, const SSelo& selo) {
     const double L = selo.caixa.w, A = selo.caixa.h;
-    const auto   MISTURA = [&](float canal) { return 1.0 - 0.14 * (1.0 - canal); };
+    const auto&  ESTILO = selo.estilo;
 
-    retanguloRedondo(cr, 0.5, 0.5, L - 1, A - 1, A);
-    cairo_set_source_rgb(cr, MISTURA(selo.cor.r), MISTURA(selo.cor.g), MISTURA(selo.cor.b));
-    cairo_fill_preserve(cr);
-    cairo_set_source_rgba(cr, selo.cor.r, selo.cor.g, selo.cor.b, 0.7);
-    cairo_set_line_width(cr, 1);
-    cairo_stroke(cr);
-
-    const std::string TEXTO  = selo.erros == 1 ? "1 erro" : (selo.erros > 99 ? "99+" : std::to_string(selo.erros)) + " erros";
-    auto*             layout = pango_cairo_create_layout(cr);
-    auto*             fonte  = pango_font_description_from_string("sans-serif 600");
-    pango_font_description_set_absolute_size(fonte, 13 * PANGO_SCALE);
-    pango_layout_set_font_description(layout, fonte);
-    pango_layout_set_text(layout, TEXTO.c_str(), -1);
-    int l = 0, a = 0;
-    pango_layout_get_pixel_size(layout, &l, &a);
-
-    constexpr double BOLA = 9, FOLGA = 6;
-    const double     X = (L - (BOLA + FOLGA + l)) / 2;
-    usarCor(cr, selo.cor.modifyA(1.F));
-    cairo_arc(cr, X + BOLA / 2, A / 2, BOLA / 2, 0, 2 * std::numbers::pi);
+    cairo_push_group(cr);
+    retanguloRedondo(cr, 0, 0, L, A, ESTILO.raio);
+    usarCor(cr, ESTILO.borda.modifyA(1.F));
     cairo_fill(cr);
-    cairo_set_source_rgb(cr, 0.13, 0.13, 0.13);
-    cairo_move_to(cr, X + BOLA + FOLGA, (A - a) / 2);
-    pango_cairo_show_layout(cr, layout);
+    retanguloRedondo(cr, 1, 1, L - 2, A - 2, std::max(0, ESTILO.raio - 1));
+    usarCor(cr, ESTILO.fundo.modifyA(1.F));
+    cairo_fill(cr);
 
-    pango_font_description_free(fonte);
-    g_object_unref(layout);
+    const double BOLA     = A * 0.32;
+    const auto   POR_BOLA = [&](double x) {
+        usarCor(cr, ESTILO.bola.modifyA(1.F));
+        cairo_arc(cr, x + BOLA / 2, A / 2, BOLA / 2, 0, 2 * std::numbers::pi);
+        cairo_fill(cr);
+    };
+
+    if (ESTILO.conteudo == eConteudo::BOLA)
+        POR_BOLA((L - BOLA) / 2);
+    else {
+        std::string texto = selo.erros > 99 ? "99+" : std::to_string(selo.erros);
+        if (ESTILO.conteudo == eConteudo::COMPLETO)
+            texto += selo.erros == 1 ? " erro" : " erros";
+
+        auto* layout = pango_cairo_create_layout(cr);
+        auto* fonte  = pango_font_description_from_string("sans-serif 600");
+        pango_font_description_set_absolute_size(fonte, A * 0.465 * PANGO_SCALE);
+        pango_layout_set_font_description(layout, fonte);
+        pango_layout_set_text(layout, texto.c_str(), -1);
+        int l = 0, a = 0;
+        pango_layout_get_pixel_size(layout, &l, &a);
+
+        const double FOLGA = A * 0.21;
+        const double X     = (L - (BOLA + FOLGA + l)) / 2;
+        POR_BOLA(X);
+        usarCor(cr, ESTILO.letra.modifyA(1.F));
+        cairo_move_to(cr, X + BOLA + FOLGA, (A - a) / 2);
+        pango_cairo_show_layout(cr, layout);
+
+        pango_font_description_free(fonte);
+        g_object_unref(layout);
+    }
+
+    // A opacidade é a mesma em tudo: vale para o desenho inteiro.
+    cairo_pop_group_to_source(cr);
+    cairo_paint_with_alpha(cr, ESTILO.fundo.a);
 }
 
 CMarcas::CMarcas(PHLWINDOW janela) : IHyprWindowDecoration(janela), m_janela(janela) {}
 
-void CMarcas::definir(std::vector<SMarca> marcas, SSelo selo) {
+void CMarcas::definir(std::vector<SMarca> marcas, SSelo selo, bool lista) {
+    m_lista          = lista;
     m_marcas         = std::move(marcas);
     m_marcasVisiveis = !m_marcas.empty();
     m_seloVisivel    = selo.erros > 0;
     // O selo igual reaproveita a imagem: ele chega de novo a cada leitura.
-    if (selo.erros == m_selo.erros && selo.cor == m_selo.cor && selo.caixa.size() == m_selo.caixa.size()) {
+    if (selo.erros == m_selo.erros && selo.estilo == m_selo.estilo && selo.caixa.size() == m_selo.caixa.size()) {
         selo.imagem = m_selo.imagem;
         selo.escala = m_selo.escala;
     }
@@ -151,6 +171,10 @@ void CMarcas::definir(std::vector<SMarca> marcas, SSelo selo) {
     if (const auto JANELA = m_janela.lock(); validMapped(JANELA))
         m_tamanho = JANELA->backend().reportedSize();
     damageEntire();
+}
+
+bool CMarcas::temLista() const {
+    return m_lista;
 }
 
 size_t CMarcas::quantas() const {

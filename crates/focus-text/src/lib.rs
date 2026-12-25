@@ -155,6 +155,12 @@ pub struct Located {
     pub positions: bool,
     /// Um retângulo por linha de cada trecho.
     pub rects: Vec<Vec<Rect>>,
+    /// Até onde vai o texto num campo baixo, mesmo fora da vista. `None` num
+    /// campo alto ou se o programa não informa.
+    pub text: Option<Rect>,
+    /// Barra de endereço do Chromium: ela não informa a posição das palavras,
+    /// só a do campo, que começa junto com o texto.
+    pub address_bar: bool,
 }
 
 /// Campo editável em foco, com o texto. O texto só existe em memória.
@@ -166,6 +172,14 @@ pub struct Field {
     /// Tipo de controle, para o painel ("campo", "documento").
     pub control: &'static str,
     pub text: String,
+    /// É o endereço de uma página, na barra do navegador: não há o que corrigir.
+    pub is_address: bool,
+}
+
+/// Um endereço ("github.com/x", "about:blank"), e não uma pesquisa escrita.
+pub(crate) fn looks_like_address(text: &str) -> bool {
+    let text = text.trim();
+    !text.contains(char::is_whitespace) && text.contains(['.', '/', ':'])
 }
 
 /// Identidade de um campo: processo e objeto de acessibilidade.
@@ -660,5 +674,15 @@ mod tests {
     fn hash_changes_with_the_text() {
         assert_eq!(text_hash("oi"), text_hash("oi"));
         assert_ne!(text_hash("oi"), text_hash("oi!"));
+    }
+
+    #[test]
+    fn addresses_are_not_searches() {
+        for address in ["github.com/x", "about:blank", " localhost:1420 "] {
+            assert!(looks_like_address(address), "{address}");
+        }
+        for search in ["tezte", "eu fasso um tezte", "o que é github.com", ""] {
+            assert!(!looks_like_address(search), "{search}");
+        }
     }
 }

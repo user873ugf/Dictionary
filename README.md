@@ -336,8 +336,8 @@ O Java fecha junto com o app.
 ### Corretor no PC inteiro
 
 Escreva em qualquer programa e pare por meio segundo: os erros aparecem marcados na própria janela,
-com uma cor por tipo, e um selo no canto do campo conta quantos são. Clicar numa palavra marcada (ou
-no selo) abre um balão com a explicação; clicar numa correção a copia. O app não altera o texto dos
+com uma cor por tipo, e um selo no canto do campo conta quantos são. Se o texto chega até o selo, ele
+passa para cima do campo. Clicar numa palavra marcada (ou no selo) abre um balão com a explicação; clicar numa correção a copia. O app não altera o texto dos
 outros programas.
 
 Para ligar: na aba **Corrigir**, clique em **Baixar e ligar no PC inteiro**. Se o corretor já foi
@@ -363,10 +363,13 @@ Para não ter que lembrar, copie o arquivo `.desktop` do programa de `/usr/share
   mudar por 0,5 s. A palavra que você ainda está digitando não é marcada nem gravada.
 - **Aparência das marcas:** cor, linha, espessura, opacidade e fundo por tipo de erro, em
   **Configurações**.
+- **Aparência do selo:** cor, fundo, formato, tamanho, opacidade, conteúdo (número e palavra, só o
+  número ou só a bolinha) e lugar, também em **Configurações**. Dá para escondê-lo.
 - **Pausar corretor global**, no menu da bandeja, para tudo na hora e apaga as marcas.
 - **Limites:** em tela cheia de verdade o Hyprland não desenha as marcas (janela maximizada não tem
-  esse limite). A barra de endereço do Brave informa o texto, mas não as posições, então só o selo
-  aparece.
+  esse limite). A barra de endereço do Brave informa o texto, mas não a posição das palavras. O app
+  a calcula com a fonte da interface do sistema; se o texto passa do tamanho da barra, só o selo
+  aparece. Endereços de páginas não são corrigidos.
 - **Se o Hyprland fechar logo depois de carregar o plugin**, o app não tenta de novo sozinho: o
   painel mostra o aviso e o botão **Tentar de novo**.
 

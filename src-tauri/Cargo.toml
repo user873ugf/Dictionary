@@ -19,6 +19,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 # A versão que o Tauri usa, para transformar as janelas em camadas do Wayland.
 gtk = "0.19"
+pangocairo = "0.22"
 keyboard-types = "0.7"
 serde.workspace = true
 serde_json.workspace = true

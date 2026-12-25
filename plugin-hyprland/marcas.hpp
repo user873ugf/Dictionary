@@ -34,11 +34,26 @@ struct SMarca {
     double               escala = 0; // escala do monitor em que a imagem foi feita
 };
 
+enum class eConteudo {
+    COMPLETO, // bolinha e "3 erros"
+    NUMERO,   // bolinha e "3"
+    BOLA,
+};
+
+// Aparência do selo, já com a opacidade nas cores.
+struct SEstiloSelo {
+    eConteudo  conteudo = eConteudo::COMPLETO;
+    int        raio     = 0;
+    CHyprColor bola, fundo, borda, letra;
+
+    bool       operator==(const SEstiloSelo&) const = default;
+};
+
 // Selo "3 erros".
 struct SSelo {
     CBox                 caixa;
     int                  erros = 0;
-    CHyprColor           cor;
+    SEstiloSelo          estilo;
 
     SP<Render::ITexture> imagem;
     double               escala = 0;
@@ -52,7 +67,10 @@ class CMarcas : public IHyprWindowDecoration {
     CMarcas(PHLWINDOW janela);
     virtual ~CMarcas() = default;
 
-    void   definir(std::vector<SMarca> marcas, SSelo selo);
+    // `lista`: o programa abre uma lista por cima do campo, que recebe o mouse no
+    // lugar dele (a barra de endereço do Chromium).
+    void   definir(std::vector<SMarca> marcas, SSelo selo, bool lista);
+    bool   temLista() const;
     size_t quantas() const;
 
     // Some com os sublinhados até o app mandar as posições novas (o texto rolou
@@ -81,6 +99,7 @@ class CMarcas : public IHyprWindowDecoration {
     SSelo               m_selo;
     bool                m_marcasVisiveis = false;
     bool                m_seloVisivel    = false;
+    bool                m_lista          = false;
     Vector2D            m_tamanho; // da janela, quando as marcas chegaram
 };
 

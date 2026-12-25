@@ -12,7 +12,7 @@ use crate::owner::{Owner, is_ancestor};
 use crate::text::{self, Assembly, OBJECT, Segment};
 use crate::{
     AppInfo, DEFAULT_EXCLUDED_APPS, Field, FieldKey, Focus, Located, Policy, Rect, Skip,
-    is_excluded_owner, is_sensitive_name, is_terminal, text_hash,
+    is_excluded_owner, is_sensitive_name, is_terminal, looks_like_address, text_hash,
 };
 
 /// Elementos visitados ao procurar o foco ou juntar o texto.
@@ -23,6 +23,12 @@ const MAX_DEPTH: usize = 200;
 /// clique num campo avisa o foco sem precisar procurar.
 const SEARCH_INTERVAL: Duration = Duration::from_secs(2);
 const MAX_SEARCHES: u32 = 4;
+/// Classe da barra de endereço no Chromium, no Brave e no Edge.
+const ADDRESS_BAR: &str = "OmniboxViewViews";
+/// Até esta altura (em pixels do programa) o campo é baixo, de poucas linhas.
+const LOW_FIELD: i32 = 160;
+/// Pedaços medidos para saber até onde vai o texto de um campo baixo.
+const MAX_MEASURED: usize = 20;
 
 /// O que acorda quem usa o leitor.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +55,7 @@ struct Approved {
     segments: Vec<Segment<Node>>,
     /// Elementos de onde o texto veio, para reconhecer os avisos dele.
     paths: HashSet<String>,
+    address_bar: bool,
 }
 
 #[derive(Default)]
@@ -136,6 +143,7 @@ impl Reader {
                     app: info(&approved.owner),
                     key: approved.key,
                     control: control_name(self.bus.role(&approved.node).unwrap_or(0)),
+                    is_address: approved.address_bar && looks_like_address(&text),
                     text,
                 };
                 self.current = Some(approved);
@@ -271,6 +279,7 @@ impl Reader {
         if attribute("text-input-type") == "password" {
             return skip(Skip::Password);
         }
+        let address_bar = attribute("class") == ADDRESS_BAR;
         let (name, description) = (self.bus.name(&node), self.bus.description(&node));
         if is_sensitive_name(&[
             &name,
@@ -328,6 +337,7 @@ impl Reader {
                 frame,
                 window,
                 segments,
+                address_bar,
             },
             text,
         ))
@@ -516,6 +526,9 @@ impl Reader {
                 (Some(frame), None) => r.in_window(frame, 0, 0),
                 _ => r,
             };
+            let text_bounds = (field.height <= LOW_FIELD)
+                .then(|| self.text_bounds(&approved.segments, origin))
+                .flatten();
             let located = Located {
                 window: window.as_ref().map(|w| w.address.clone()),
                 window_at: window.as_ref().map(|w| (w.at[0], w.at[1])),
@@ -526,6 +539,8 @@ impl Reader {
                     .into_iter()
                     .map(|lines| lines.into_iter().map(fix).collect())
                     .collect(),
+                text: text_bounds.map(fix),
+                address_bar: approved.address_bar,
             };
             // Vale a primeira origem em que algum trecho cai dentro do campo.
             if placed {
@@ -536,6 +551,22 @@ impl Reader {
             }
         }
         fallback
+    }
+
+    /// Retângulo em volta do texto todo.
+    fn text_bounds(&self, segments: &[Segment<Node>], origin: Origin) -> Option<Rect> {
+        if segments.len() > MAX_MEASURED {
+            return None;
+        }
+        segments
+            .iter()
+            .filter_map(|s| {
+                let end = s.node_start + s.len;
+                self.bus
+                    .range_extents(&s.node, s.node_start, end, origin)
+                    .filter(|r| !r.is_empty())
+            })
+            .reduce(|a, b| a.union(&b))
     }
 }
 

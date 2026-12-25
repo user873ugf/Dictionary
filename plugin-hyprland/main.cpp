@@ -26,6 +26,7 @@
 #include <hyprland/src/ipc/s2/S2.hpp>
 #include <hyprland/src/managers/SeatManager.hpp>
 #include <hyprland/src/pointer/PointerManager.hpp>
+#include <hyprland/src/pointer/cursor/CursorShapeOverrideController.hpp>
 
 // O app compila com a versão dele, para saber qual está ligada.
 #ifndef VERSAO
@@ -34,9 +35,10 @@
 
 static constexpr size_t           MAX_MARCAS = 500;
 static SP<IPC::Socket1::SCommand> comando;
-static CHyprSignalListener        aoClicar, aoRolar;
+static CHyprSignalListener        aoClicar, aoRolar, aoMover;
 // O clique no selo não chega ao programa: nem o aperto nem a soltura.
 static bool soltarNoSelo = false;
+static bool maoNoSelo    = false;
 
 std::string enderecoDe(const PHLWINDOW& janela) {
     return std::format("0x{:x}", reinterpret_cast<uintptr_t>(janela.get()));
@@ -124,28 +126,43 @@ static std::optional<SMarca> lerMarca(std::string_view texto) {
     return marca;
 }
 
-// "x,y,largura,altura,erros,AARRGGBB"
+// "x,y,largura,altura,erros,conteúdo,raio" e quatro cores AARRGGBB: a da bolinha,
+// a do fundo, a da borda e a da letra.
 static std::optional<SSelo> lerSelo(std::string_view texto) {
+    static const std::map<std::string_view, eConteudo> CONTEUDOS = {
+        {"completo", eConteudo::COMPLETO},
+        {"numero", eConteudo::NUMERO},
+        {"bola", eConteudo::BOLA},
+    };
+
     const auto P     = separar(texto);
     const auto CAIXA = lerCaixa(P);
-    if (!CAIXA || P.size() != 6)
+    if (!CAIXA || P.size() != 11)
         return std::nullopt;
 
     SSelo      selo;
-    const auto COR = lerCor(P[5]);
-    if (!lerNumero(P[4], selo.erros) || selo.erros < 1 || !COR)
+    const auto CONTEUDO = CONTEUDOS.find(P[5]);
+    const auto BOLA = lerCor(P[7]), FUNDO = lerCor(P[8]), BORDA = lerCor(P[9]), LETRA = lerCor(P[10]);
+    if (!lerNumero(P[4], selo.erros) || selo.erros < 1 || CONTEUDO == CONTEUDOS.end() || !lerNumero(P[6], selo.estilo.raio) || selo.estilo.raio < 0 || !BOLA ||
+        !FUNDO || !BORDA || !LETRA)
         return std::nullopt;
-    selo.caixa = *CAIXA;
-    selo.cor   = *COR;
+    selo.caixa           = *CAIXA;
+    selo.estilo.conteudo = CONTEUDO->second;
+    selo.estilo.bola     = *BOLA;
+    selo.estilo.fundo    = *FUNDO;
+    selo.estilo.borda    = *BORDA;
+    selo.estilo.letra    = *LETRA;
     return selo;
 }
+
+static void ajustarCursor();
 
 static void apagarTudo(const PHLWINDOW& menos = nullptr) {
     for (const auto& w : Desktop::windowState()->windows()) {
         if (!w || w == menos)
             continue;
         if (auto* d = marcasDe(w))
-            d->definir({}, {});
+            d->definir({}, {}, false);
     }
 }
 
@@ -158,7 +175,12 @@ static std::string marcar(std::istringstream& entrada) {
 
     std::vector<SMarca> marcas;
     SSelo               selo;
+    bool                lista = false;
     while (entrada >> palavra) {
+        if (palavra == "lista") {
+            lista = true;
+            continue;
+        }
         if (palavra.starts_with("selo:")) {
             const auto S = lerSelo(std::string_view{palavra}.substr(5));
             if (!S)
@@ -183,7 +205,7 @@ static std::string marcar(std::istringstream& entrada) {
         if (!HyprlandAPI::addWindowDecoration(PHANDLE, JANELA, std::move(nova)))
             return "erro: o Hyprland recusou a marca";
     }
-    deco->definir(std::move(marcas), std::move(selo));
+    deco->definir(std::move(marcas), std::move(selo), lista);
     return "ok";
 }
 
@@ -192,11 +214,15 @@ static std::string atender(const std::string& pedido) {
     std::string        palavra, acao;
     entrada >> palavra >> acao;
 
-    if (acao == "marcar")
-        return marcar(entrada);
+    if (acao == "marcar") {
+        const auto RESPOSTA = marcar(entrada);
+        ajustarCursor();
+        return RESPOSTA;
+    }
 
     if (acao == "limpar") {
         apagarTudo();
+        ajustarCursor();
         return "ok";
     }
 
@@ -209,7 +235,7 @@ static std::string atender(const std::string& pedido) {
         return saida;
     }
 
-    return "uso: hyprctl dicionario marcar <janela> [selo:x,y,l,a,erros,cor] [x,y,l,a,erro,linha,espessura,cor,fundo] ... | limpar | estado";
+    return "uso: hyprctl dicionario marcar <janela> [lista] [selo:x,y,l,a,erros,conteudo,raio,bola,fundo,borda,letra] [x,y,l,a,erro,linha,espessura,cor,fundo] ... | limpar | estado";
 }
 
 struct SAlvo {
@@ -219,23 +245,39 @@ struct SAlvo {
 };
 
 // Marcas da janela debaixo do mouse. Nada se o mouse está num menu dela ou
-// numa camada por cima (uma barra, o próprio balão).
+// numa camada por cima (uma barra, o próprio balão). A lista da barra de endereço
+// é a exceção: ela fica por cima do campo.
 static std::optional<SAlvo> alvoDoMouse() {
     const auto FOCO = g_pSeatManager->m_state.pointerFocus.lock();
     const auto SUP  = FOCO ? Desktop::View::CWLSurface::fromResource(FOCO) : nullptr;
     const auto VISTA = SUP ? SUP->view() : nullptr;
-    if (!VISTA || (VISTA->type() != Desktop::View::VIEW_TYPE_WINDOW && VISTA->type() != Desktop::View::VIEW_TYPE_SUBSURFACE))
+    using namespace Desktop::View;
+    const bool MENU = VISTA && VISTA->type() == VIEW_TYPE_POPUP;
+    if (!VISTA || (!MENU && VISTA->type() != VIEW_TYPE_WINDOW && VISTA->type() != VIEW_TYPE_SUBSURFACE))
         return std::nullopt;
 
-    using namespace Desktop::View;
     const auto MOUSE  = Pointer::mgr()->untransformedPosition();
     const auto JANELA = Desktop::viewState()->hitTest().windowAt(MOUSE, RESERVED_EXTENTS | INPUT_EXTENTS | ALLOW_FLOATING);
     if (!validMapped(JANELA))
         return std::nullopt;
     auto* marcas = marcasDe(JANELA);
-    if (!marcas)
+    if (!marcas || (MENU && !marcas->temLista()))
         return std::nullopt;
     return SAlvo{JANELA, marcas, MOUSE - JANELA->position(IGeometric::GEOMETRIC_CURRENT)};
+}
+
+// Mão em cima do selo, que é um botão. O programa embaixo dele não sabe disso e
+// pediria o cursor de texto.
+static void ajustarCursor() {
+    const auto ALVO = alvoDoMouse();
+    const bool MAO  = ALVO && ALVO->marcas->noSelo(ALVO->ponto);
+    if (MAO == maoNoSelo)
+        return;
+    maoNoSelo = MAO;
+    if (MAO)
+        Pointer::Cursor::overrideController->setOverride("pointer", Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
+    else
+        Pointer::Cursor::overrideController->unsetOverride(Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
 }
 
 static void clicou(const IPointer::SButtonEvent& e, Event::SCallbackInfo& info) {
@@ -291,6 +333,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
     aoClicar = Event::bus()->m_events.input.mouse.button.listen([](IPointer::SButtonEvent e, Event::SCallbackInfo& info) { clicou(e, info); });
     aoRolar  = Event::bus()->m_events.input.mouse.axis.listen([](IPointer::SAxisEvent, Event::SCallbackInfo&) { rolou(); });
+    aoMover  = Event::bus()->m_events.input.mouse.move.listen([](Vector2D, Event::SCallbackInfo&) { ajustarCursor(); });
 
     return {"dicionario-marcas", "Marcas do corretor do Dicionario dentro das janelas", "user873ugf", VERSAO};
 }
@@ -298,6 +341,9 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 APICALL EXPORT void PLUGIN_EXIT() {
     aoClicar.reset();
     aoRolar.reset();
+    aoMover.reset();
+    if (maoNoSelo)
+        Pointer::Cursor::overrideController->unsetOverride(Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
     if (comando)
         HyprlandAPI::unregisterHyprCtlCommand(PHANDLE, comando);
     comando.reset();

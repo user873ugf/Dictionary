@@ -11,11 +11,13 @@
     type SettingsView,
   } from "../api";
   import { parseAppList } from "../monitor";
+  import BadgeStyleEditor from "./BadgeStyleEditor.svelte";
   import CorrectorMissing from "./CorrectorMissing.svelte";
   import McpConnect from "./McpConnect.svelte";
   import ShortcutInput from "./ShortcutInput.svelte";
   import UnderlineStyleEditor from "./UnderlineStyleEditor.svelte";
-  import { defaultStyles } from "../underline";
+  import { defaultBadge } from "../badge";
+  import { defaultStyles, styleFor } from "../underline";
 
   let view = $state<SettingsView | null>(null);
   let draft = $state<Settings | null>(null);
@@ -77,6 +79,7 @@
         draft = structuredClone(v.settings);
         // Configuração antiga, sem a aparência das marcas.
         draft.monitor.underline = { ...defaultStyles(), ...(draft.monitor.underline ?? {}) };
+        draft.monitor.badge = { ...defaultBadge(), ...(draft.monitor.badge ?? {}) };
         // Mostra logo os problemas do registro feito ao abrir o app.
         check = v.status;
       })
@@ -297,6 +300,16 @@
       marcas deste app da onda vermelha dos outros corretores. Desmarque um tipo para não mostrá-lo.
     </p>
     <UnderlineStyleEditor bind:styles={draft.monitor.underline} onchange={() => (saved = null)} />
+    <h3 class="sub">Selo com o número de erros</h3>
+    <p class="help">
+      É um botão: um clique nele abre as correções. No lugar automático, ele fica no canto da caixa de
+      texto e sai da frente quando o texto chega até ele.
+    </p>
+    <BadgeStyleEditor
+      bind:badge={draft.monitor.badge}
+      errorColor={styleFor(draft.monitor.underline, "spelling").color}
+      onchange={() => (saved = null)}
+    />
   </section>
 
   <section class="card">

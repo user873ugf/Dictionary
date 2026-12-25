@@ -19,6 +19,7 @@
 //! [`STATUS_EVENT`] com o estado e [`RESULT_EVENT`] com os erros de cada
 //! verificação, sem a frase.
 
+use std::cell::OnceCell;
 use std::collections::HashSet;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,7 +32,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::plugin::{PluginEvent, PluginStatus};
 use crate::settings::MonitorSettings;
-use crate::{SettingsState, balloon, marks, plugin};
+use crate::{SettingsState, address_bar, balloon, marks, plugin};
 
 pub const STATUS_EVENT: &str = "monitor-status";
 pub const RESULT_EVENT: &str = "monitor-result";
@@ -251,6 +252,8 @@ struct Monitor {
     settings: Option<MonitorSettings>,
     shown: Option<Shown>,
     recorded: Recorded,
+    /// Fonte da interface do sistema, pedida na primeira vez que faz falta.
+    ui_font: OnceCell<String>,
     /// Quando ler o texto para as marcas acompanharem a digitação.
     follow: Option<Instant>,
     /// Quando ler mesmo sem aviso nenhum.
@@ -267,6 +270,7 @@ impl Monitor {
             settings: None,
             shown: None,
             recorded: Recorded::default(),
+            ui_font: OnceCell::new(),
             follow: None,
             tick: Instant::now(),
         }
@@ -471,7 +475,7 @@ impl Monitor {
 
     fn field(&mut self, field: Field, settings: &MonitorSettings) {
         let hash = focus_text::text_hash(&field.text);
-        if self.shown.as_ref().is_some_and(|s| s.key != field.key) {
+        if field.is_address || self.shown.as_ref().is_some_and(|s| s.key != field.key) {
             self.clear();
         }
         if let Some(shown) = &mut self.shown
@@ -490,7 +494,7 @@ impl Monitor {
             }
         }
         let due = self.watcher.observe(field.key, hash, Instant::now());
-        if due && !field.text.trim().is_empty() {
+        if due && !field.is_address && !field.text.trim().is_empty() {
             let checking = Watch::Checking {
                 app: field.app.process.clone(),
             };
@@ -587,7 +591,12 @@ impl Monitor {
     fn locate(&self) -> Option<Located> {
         let (reader, shown) = (self.reader.as_ref()?, self.shown.as_ref()?);
         let spans: Vec<_> = shown.issues.iter().map(|i| (i.offset, i.length)).collect();
-        reader.locate(shown.key, &shown.text, &spans)
+        let located = reader.locate(shown.key, &shown.text, &spans)?;
+        let font = || {
+            let font = self.ui_font.get_or_init(|| address_bar::ui_font(&self.app));
+            font.clone()
+        };
+        Some(address_bar::place(located, &shown.text, &spans, font))
     }
 
     /// Mede de novo e redesenha, se algo mudou de lugar.
@@ -620,8 +629,9 @@ impl Monitor {
             return;
         };
         if plugin::status(&self.app) == PluginStatus::Ready {
-            let styles = monitor_settings(&self.app).underline.clamped();
-            let drawing = marks::draw(&located, &shown.issues, &styles);
+            let settings = monitor_settings(&self.app);
+            let (styles, badge) = (settings.underline.clamped(), settings.badge.clamped());
+            let drawing = marks::draw(&located, &shown.issues, &styles, &badge);
             if let Some(drawing) = drawing
                 && shown.drawing.as_ref() != Some(&drawing)
             {
