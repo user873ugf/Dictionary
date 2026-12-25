@@ -14,9 +14,7 @@ vite.config.ts.timestamp-*
 /data/*
 !/data/.gitkeep
 
-# Sistema / editores
-.DS_Store
-Thumbs.db
+# Editores
 .idea/
 .vscode/*
 !.vscode/extensions.json

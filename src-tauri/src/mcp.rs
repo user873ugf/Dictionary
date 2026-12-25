@@ -3,7 +3,7 @@
 //! corrigir, e exportar o CSV de flashcards para o Anki.
 //!
 //! O protocolo e a ponte ficam no crate `mcp-core`. Aqui ficam:
-//! - [`run_proxy`]: o processo `dicionario.exe --mcp` que o cliente abre;
+//! - [`run_proxy`]: o processo `dicionario --mcp` que o cliente abre;
 //! - [`apply`]: liga, desliga ou troca o modo do servidor conforme as
 //!   Configurações e grava o arquivo de conexão (`mcp.json`);
 //! - [`AppTools`]: as ferramentas, chamando os mesmos módulos da interface;
@@ -59,35 +59,13 @@ pub fn run_proxy() {
 fn launch_app() -> std::io::Result<()> {
     use std::process::{Command, Stdio};
     let exe = std::env::current_exe()?;
-    let command = || {
-        let mut c = Command::new(&exe);
-        c.arg(WAKE_ARG)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        c
-    };
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-        let base = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
-        // Sair do "job" do cliente, senão o app fecharia junto com ele.
-        // Nem todo job permite; aí abre dentro dele mesmo.
-        match command()
-            .creation_flags(base | CREATE_BREAKAWAY_FROM_JOB)
-            .spawn()
-        {
-            Ok(_) => Ok(()),
-            Err(_) => command().creation_flags(base).spawn().map(|_| ()),
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        command().spawn().map(|_| ())
-    }
+    Command::new(&exe)
+        .arg(WAKE_ARG)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
 }
 
 /// Servidor e conexões, no estado do app.
@@ -438,34 +416,14 @@ pub fn config_snippet(command: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Onde o Claude Desktop guarda a configuração, nas pastas que existem.
-/// No Windows há dois lugares: o do instalador `.exe` (`%APPDATA%\Claude`)
-/// e o da versão da Microsoft Store/MSIX, que o Windows redireciona para
-/// `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude`.
+/// Onde o Claude Desktop guarda a configuração (`~/.config/Claude`), se a
+/// pasta existe.
 pub fn claude_config_dirs() -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    if cfg!(windows) {
-        if let Some(appdata) = std::env::var_os("APPDATA") {
-            dirs.push(PathBuf::from(appdata).join("Claude"));
-        }
-        if let Some(local) = std::env::var_os("LOCALAPPDATA")
-            && let Ok(packages) = fs::read_dir(PathBuf::from(local).join("Packages"))
-        {
-            for p in packages.flatten() {
-                if p.file_name().to_string_lossy().starts_with("Claude_") {
-                    dirs.push(p.path().join("LocalCache").join("Roaming").join("Claude"));
-                }
-            }
-        }
-    } else if let Some(home) = std::env::var_os("HOME") {
-        let home = PathBuf::from(home);
-        if cfg!(target_os = "macos") {
-            dirs.push(home.join("Library/Application Support/Claude"));
-        } else {
-            dirs.push(home.join(".config/Claude"));
-        }
-    }
-    dirs.into_iter().filter(|d| d.is_dir()).collect()
+    std::env::var_os("HOME")
+        .map(|home| PathBuf::from(home).join(".config/Claude"))
+        .into_iter()
+        .filter(|d| d.is_dir())
+        .collect()
 }
 
 const CLAUDE_CONFIG_FILE: &str = "claude_desktop_config.json";
@@ -583,20 +541,20 @@ mod tests {
             r#"{"mcpServers":{"outro":{"command":"x"}},"globalShortcut":"Ctrl+Space"}"#,
         )
         .unwrap();
-        add_server_to_config(&path, r"C:\Apps\dicionario.exe").unwrap();
+        add_server_to_config(&path, "/usr/bin/dicionario").unwrap();
         let v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(v["mcpServers"]["outro"]["command"], "x");
         assert_eq!(v["globalShortcut"], "Ctrl+Space");
         assert_eq!(
             v["mcpServers"][SERVER_KEY]["command"],
-            r"C:\Apps\dicionario.exe"
+            "/usr/bin/dicionario"
         );
         assert_eq!(v["mcpServers"][SERVER_KEY]["args"][0], "--mcp");
         assert!(dir.join("claude_desktop_config.json.bak").exists());
 
-        let c = inspect_config(&path, r"C:\Apps\dicionario.exe");
+        let c = inspect_config(&path, "/usr/bin/dicionario");
         assert!(c.configured && !c.outdated);
-        let c = inspect_config(&path, r"D:\Outro\dicionario.exe");
+        let c = inspect_config(&path, "/opt/outro/dicionario");
         assert!(!c.configured && c.outdated);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -616,14 +574,12 @@ mod tests {
     }
 
     #[test]
-    fn snippet_is_valid_json_with_escaped_windows_path() {
-        let s = config_snippet(r"C:\Program Files\Dicionário\dicionario.exe");
-        let v: Value = serde_json::from_str(&s).unwrap();
+    fn snippet_is_valid_json() {
+        let v: Value = serde_json::from_str(&config_snippet("/opt/Dicionário/dicionario")).unwrap();
         assert_eq!(
             v["mcpServers"]["dicionario"]["command"],
-            r"C:\Program Files\Dicionário\dicionario.exe"
+            "/opt/Dicionário/dicionario"
         );
-        assert!(s.contains(r"C:\\Program Files"));
     }
 
     #[test]

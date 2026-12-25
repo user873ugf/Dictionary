@@ -36,17 +36,11 @@ export function keyName(code: string): string {
  * modificadores (o usuário ainda está montando o atalho).
  * Usa `code` (posição física) para não depender do layout do teclado.
  */
-export function acceleratorFromEvent(e: KeyLike, os: string): string | null {
+export function acceleratorFromEvent(e: KeyLike): string | null {
   if (!e.code || MODIFIER_CODES.has(e.code)) return null;
-  const mac = os === "macos";
   const parts: string[] = [];
-  if (mac) {
-    if (e.metaKey) parts.push("CommandOrControl");
-    if (e.ctrlKey) parts.push("Control");
-  } else {
-    if (e.ctrlKey) parts.push("CommandOrControl");
-    if (e.metaKey) parts.push("Super");
-  }
+  if (e.ctrlKey) parts.push("CommandOrControl");
+  if (e.metaKey) parts.push("Super");
   if (e.altKey) parts.push("Alt");
   if (e.shiftKey) parts.push("Shift");
   parts.push(keyName(e.code));
@@ -54,12 +48,11 @@ export function acceleratorFromEvent(e: KeyLike, os: string): string | null {
 }
 
 /** Prévia enquanto o usuário segura só os modificadores ("Ctrl+Alt+…"). */
-export function modifiersPreview(e: KeyLike, os: string): string {
-  const mac = os === "macos";
+export function modifiersPreview(e: KeyLike): string {
   const parts: string[] = [];
-  if (e.ctrlKey) parts.push(mac ? "⌃" : "Ctrl");
-  if (e.metaKey) parts.push(mac ? "⌘" : os === "windows" ? "Win" : "Super");
-  if (e.altKey) parts.push(mac ? "⌥" : "Alt");
-  if (e.shiftKey) parts.push(mac ? "⇧" : "Shift");
+  if (e.ctrlKey) parts.push("Ctrl");
+  if (e.metaKey) parts.push("Super");
+  if (e.altKey) parts.push("Alt");
+  if (e.shiftKey) parts.push("Shift");
   return parts.length ? parts.join("+") + "+…" : "";
 }

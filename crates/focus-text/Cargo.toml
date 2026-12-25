@@ -1,6 +1,6 @@
 [package]
 name = "focus-text"
-description = "Leitura do campo de texto em foco (UI Automation no Windows) para o corretor global, só em memória."
+description = "Regras de leitura do campo de texto em foco para o corretor no PC inteiro, só em memória."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,23 +8,6 @@ publish = false
 
 [dependencies]
 serde.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = [
-    "Foundation",
-    "Graphics_Imaging",
-    "Media_Ocr",
-    "Security_Cryptography",
-    "Storage_Streams",
-    "Win32_Foundation",
-    "Win32_Graphics_Gdi",
-    "Win32_System_Com",
-    "Win32_System_Ole",
-    "Win32_System_Threading",
-    "Win32_System_Variant",
-    "Win32_UI_Accessibility",
-    "Win32_UI_WindowsAndMessaging",
-] }
 
 [dev-dependencies]
 serde_json.workspace = true

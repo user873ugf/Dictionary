@@ -1,8 +1,14 @@
 # Dicionário
 
-Dicionário (PT→PT, EN→EN, EN→PT) e tradutor 100% offline, que fica na bandeja
-do sistema e é chamado por atalho sobre o texto selecionado. Feito com Rust,
-Tauri 2 e Svelte 5 + TypeScript.
+Dicionário (PT→PT, EN→EN, EN→PT) e tradutor 100% offline para Arch Linux com
+Hyprland. Fica na bandeja do sistema e é chamado por atalho sobre o texto
+selecionado. Feito com Rust, Tauri 2 e Svelte 5 + TypeScript.
+
+> Só Arch Linux é suportado. A última versão que roda no Windows está na tag
+> [`windows-final`](https://github.com/user873ugf/dictionary/tree/windows-final).
+>
+> Ainda em adaptação para o Hyprland: os atalhos globais e a posição do popup
+> (etapa 3) e o corretor no PC inteiro (etapas 4 e 5).
 
 > Estado atual: **fase 6 (interface completa)**. O app fica na
 > bandeja, pode iniciar com o sistema e tem dois atalhos globais
@@ -43,8 +49,7 @@ Tauri 2 e Svelte 5 + TypeScript.
   subjuntivo, imperativo e infinitivo pessoal; inglês: tempos simples e compostos com os
   auxiliares). No inglês, os sinônimos vêm também do Open English WordNet, agrupados por sentido.
 - A pronúncia gravada vem do Wikimedia Commons: na primeira vez o áudio é baixado (precisa de
-  internet) e fica no cache do app (`%LOCALAPPDATA%\io.github.user873ugf.dicionario\audio` no
-  Windows); depois toca offline. Sem gravação, o app usa a voz do sistema.
+  internet) e fica no cache do app (`~/.cache/io.github.user873ugf.dicionario/audio`); depois toca offline. Sem gravação, o app usa a voz do sistema.
 - O histórico fica em `history.sqlite` na pasta de dados do app e guarda as buscas no dicionário, as
   traduções e os erros apontados pelo corretor (o `history.json` antigo é importado na primeira vez).
   Em **Histórico** dá para filtrar por tipo, e a subpágina **Estatísticas** mostra as palavras mais
@@ -64,11 +69,10 @@ Tauri 2 e Svelte 5 + TypeScript.
   app) a partir do CSV.
 - Fechar a janela só a esconde; o app continua na bandeja. Para sair, use o
   menu do ícone da bandeja.
-- No Windows a seleção é lida por UI Automation; se o programa não expuser a
-  seleção, o app simula `Ctrl+C` e depois devolve a área de transferência
-  como estava. No Linux, lê a seleção primária. No macOS a captura chega na fase 7.
-- As configurações ficam em `settings.json` na pasta de configuração do app
-  (`%APPDATA%\io.github.user873ugf.dicionario` no Windows).
+- O texto selecionado vem da seleção primária do Wayland, sem precisar copiar.
+- As configurações ficam em `~/.config/io.github.user873ugf.dicionario/settings.json` e os
+  dados (histórico, favoritos, dicionário pessoal, dicionários e modelos) em
+  `~/.local/share/io.github.user873ugf.dicionario`.
 
 ## Estrutura
 
@@ -80,35 +84,37 @@ src-tauri/              # app Tauri: bandeja, atalhos, popup, configurações
 crates/
   dict-core/            # idiomas, normalização de consultas e busca nos pacotes
   translate-core/       # tradutor: ct2rs (CTranslate2) + OPUS-MT, detecção de idioma, frases
-  selection/            # captura do texto selecionado por sistema
+  selection/            # captura do texto selecionado (seleção primária)
   doc-text/             # texto de arquivos .txt, .docx e .pdf para a aba Traduzir
   history-core/         # histórico unificado (SQLite) e estatísticas
   flashcards-core/      # flashcards do histórico e CSV para o Anki
   mcp-core/             # servidor MCP: protocolo, ferramentas e ponte stdio → app
   grammar-core/         # corretor: LanguageTool local, verificação frase por frase
   lang-detect/          # idioma de cada frase (Lingua, offline) para o corretor
-  focus-text/           # campo de texto em foco (UI Automation) para o corretor global
+  focus-text/           # regras de leitura do campo em foco para o corretor no PC inteiro
 builder/                # CLI que gera os pacotes .sqlite (fase 2)
 data/                   # dumps e pacotes gerados (fora do Git)
 docs/                   # decisões e arquitetura
 .github/workflows/      # CI
 ```
 
-## Preparação (Windows, uma vez)
+## Preparação (Arch Linux, uma vez)
 
-1. Instalar o Rust com o [rustup](https://rustup.rs/) (versão 1.92 ou mais nova).
-2. Instalar o Node.js LTS.
-3. Instalar o Visual Studio Build Tools com a carga "Desenvolvimento para desktop com C++".
-   O WebView2 já vem no Windows 11.
-4. Instalar o [CMake](https://cmake.org/download/) (ou `winget install Kitware.CMake`) e abrir
-   um `cmd` novo. Ele compila o CTranslate2 do tradutor; a primeira compilação leva alguns
-   minutos a mais.
-5. Para converter os modelos de tradução, uma vez: o [Python](https://www.python.org/downloads/)
-   3.10 ou mais novo, marcando "Add python.exe to PATH" no instalador.
+```sh
+sudo pacman -Syu --needed base-devel git cmake rust nodejs npm python webkit2gtk-4.1 libayatana-appindicator librsvg xdotool
+```
 
-No macOS: Xcode Command Line Tools e CMake. No Linux, CMake, um compilador C++ e as dependências do Tauri
-(`libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libxdo-dev`);
-veja os [pré-requisitos do Tauri](https://v2.tauri.app/start/prerequisites/).
+O CMake compila o CTranslate2 do tradutor; a primeira compilação leva alguns minutos a mais. O
+Python só é usado uma vez, para converter os modelos de tradução.
+
+### Trazer os dados do Windows
+
+No Windows, tudo fica em `%APPDATA%\io.github.user873ugf.dicionario`. Com o app fechado nos dois lados:
+
+- `settings.json` vai para `~/.config/io.github.user873ugf.dicionario/`;
+- `history.sqlite`, `favorites.json`, `grammar.json` e, se houver, os dicionários (`*.sqlite`,
+  `*.fst`) e a pasta `models` vão para `~/.local/share/io.github.user873ugf.dicionario/`;
+- a pasta `languagetool` não: o Java dela é do Windows. Baixe o corretor de novo na aba Corrigir.
 
 ## Comandos
 
@@ -208,8 +214,7 @@ segundos para o inglês) e gravado ao lado dele (`en.words.fst`,
 `en.folded.fst`); o `builder build` já o gera junto.
 
 O app procura os pacotes (`en.sqlite`, `pt.sqlite`, `en-pt.sqlite`), nesta ordem, em `DICIONARIO_DATA_DIR` (se
-definida), na pasta de dados do app (`%APPDATA%\io.github.user873ugf.dicionario`
-no Windows) e, no `npm run tauri dev`, na pasta `data/` do repositório.
+definida), na pasta de dados do app (`~/.local/share/io.github.user873ugf.dicionario`) e, no `npm run tauri dev`, na pasta `data/` do repositório.
 
 Para testar a busca no terminal, com o tempo de cada consulta:
 
@@ -225,7 +230,7 @@ cargo test -p builder --release --test search -- --ignored --nocapture   # "went
 O `translate-core` traduz frases com o [CTranslate2](https://github.com/OpenNMT/CTranslate2)
 pelo crate [`ct2rs`](https://crates.io/crates/ct2rs), com os modelos
 [OPUS-MT](https://github.com/Helsinki-NLP/Opus-MT) (CC BY 4.0) quantizados em int8. Roda só
-na CPU, com o [Ruy](https://github.com/google/ruy) para as contas int8 (e o Accelerate no Mac),
+na CPU, com o [Ruy](https://github.com/google/ruy) para as contas int8,
 sem MKL nem placa de vídeo.
 
 | Pasta | Modelo | Tamanho |
@@ -315,67 +320,25 @@ cargo test -p grammar-core --release -- --ignored --nocapture   # testa com o se
 
 Com o corretor aberto, o app usa de 500 MB a 1 GB de memória a mais (o Java fica limitado a 1 GB).
 A primeira verificação de cada idioma carrega as regras; o app faz isso ao abrir o corretor.
-No Windows, o Java roda sem janela e fecha junto com o app, mesmo se o app travar.
+O Java fecha junto com o app.
 
-### Corretor no PC inteiro (Windows)
+### Corretor no PC inteiro (em reconstrução)
 
-Em **Configurações › Corretor no PC inteiro**, a opção "Acompanhar o que eu escrevo em qualquer app"
-(desligada por padrão) faz o app ler o campo em que você está digitando, em qualquer programa, e
-verificar o texto a cada pausa curta (0,5 s), enquanto você escreve. Cada frase é corrigida no seu idioma, no
-modo estrito: frase curta sem contexto não é marcada.
+A versão do Windows (UI Automation, OCR e uma janela transparente por cima dos programas) saiu do
+código. No Linux, o texto virá da acessibilidade (AT-SPI) e as marcas serão desenhadas por um plugin
+do Hyprland. Até lá, a opção existe em **Configurações › Corretor no PC inteiro**, mas o painel da
+aba Corrigir avisa que o app ainda não lê os outros programas.
 
-- **Sublinhado:** os erros ganham uma linha reta com fundo leve na cor do tipo (vermelho para
-  ortografia, laranja para gramática…) por cima do próprio app, numa camada transparente que não
-  recebe cliques, não tira o foco e não muda nada do que você escreveu. Enquanto você digita, as
-  marcas acompanham o texto; só a palavra que você está editando perde a marca até a próxima
-  verificação. A palavra que você ainda está escrevendo (no fim do texto) só é marcada quando você
-  sai dela. As marcas continuam quando você clica fora do campo, enquanto ele estiver visível com o
-  mesmo texto; saem se a janela for minimizada ou coberta.
-- **Aparência:** em Configurações › Corretor no PC inteiro › Aparência das marcas, cada tipo de erro
-  tem cor, linha (reta, ondulada, pontilhada, tracejada, dupla ou nenhuma), espessura, opacidade da
-  linha, fundo e opacidade do fundo, com prévia. Desmarque um tipo para não mostrá-lo na tela. A
-  caixa de texto da aba Corrigir usa a mesma aparência para marcar os erros dentro dela.
-- **Selo:** um selo pequeno no canto do campo mostra quantos erros há ("3 erros"), na cor do tipo
-  do primeiro erro. Ele aparece mesmo nos apps que não informam a posição das palavras (onde não há
-  sublinhado). Clique nele para abrir o balão com a lista dos erros; as setas passam de um para o
-  outro.
-- **Balão:** clique numa palavra sublinhada (o cursor de texto parado dentro dela) e abre um balão
-  com o tipo de erro, a explicação, a regra e as correções. Clicar numa correção a copia; o texto no
-  app continua como está. Também tem "Ver no dicionário", "Adicionar ao dicionário pessoal" (erros
-  de ortografia) e "Desligar esta regra". O balão não tira o foco do campo.
-- **Histórico:** cada erro entra uma vez no histórico (origem "PC inteiro") com a palavra, o tipo,
-  a regra e a correção, sem a frase e sem o app. A palavra que você ainda está digitando (no fim do
-  texto) não é gravada. Desligar "Guardar as consultas no histórico" também desliga isto.
-- No fim da aba Corrigir, **Corretor no PC inteiro: o que está acontecendo** mostra o app lido, por
-  que um campo não é lido, quantos erros foram achados e quantos estão sublinhados na tela, e cada
-  verificação, para conferir em quais apps funciona.
+O que já está no código e continua valendo:
 
-Segurança:
-
-- Não é um registro de teclas. A cada 0,25 s o app pergunta ao Windows, pela UI Automation (a mesma
-  acessibilidade dos leitores de tela), qual campo está em foco e o que está escrito nele.
-- O texto fica só na memória durante a verificação e é descartado. Nada dele vai para o disco ou
-  para fora do computador; o histórico recebe só o erro. A aba Corrigir recebe só as palavras
-  marcadas, sem o texto e sem as frases, e a lista some ao fechar o app.
-- Nunca são lidos: campos de senha, campos cujo nome indica cartão, CVV, código de verificação, PIN,
-  token ou CPF, os apps da lista de excluídos (já vêm 1Password, Bitwarden, Dashlane, KeePass,
-  KeePassXC, LastPass e Proton Pass) e as janelas do próprio Dicionário. Essas checagens vêm antes de
-  qualquer leitura.
-- Só campos editáveis: a página de um site ou um documento aberto para leitura não são lidos.
-- **Pausar corretor global**, no menu da bandeja (ou o botão na aba Corrigir), para tudo na hora e
-  tira o sublinhado.
-
-- **Leitura da imagem do campo (OCR):** quando o app dá o texto mas não diz onde cada palavra está,
-  o app tira uma foto só do campo em que você escreve, lê as palavras com o OCR do Windows (offline),
-  acha nelas as palavras erradas e descarta a imagem na hora. As janelas do Dicionário ficam fora da
-  foto. Dá para desligar em Configurações.
-
-Limites: apps que não expõem o texto ao Windows (alguns em Electron, jogos, terminais) aparecem no
-aba Corrigir como "este app não expõe o texto". Campos que dão o texto mas não as posições (só
-ValuePattern) são verificados e sublinhados pela leitura da imagem (OCR), que pode errar a posição
-de palavras repetidas ou com letras muito pequenas. Campos com mais de 10 mil
-caracteres (um documento inteiro do Word) ficam de fora por enquanto. No Linux e no macOS a opção
-não faz nada.
+- **Segurança:** não é um registro de teclas. Campos de senha, campos cujo nome indica cartão, CVV,
+  código, PIN, token ou CPF, os apps da lista de excluídos e as janelas do próprio Dicionário nunca
+  são lidos. O texto fica só na memória durante a verificação; o histórico recebe só o erro.
+- **Verificação:** cada frase é corrigida no seu idioma, no modo estrito, quando o texto para de
+  mudar por 0,5 s. A palavra que você ainda está digitando não é gravada.
+- **Aparência das marcas:** cor, linha, espessura, opacidade e fundo por tipo de erro. A caixa de
+  texto da aba Corrigir já usa essa aparência.
+- **Pausar corretor global**, no menu da bandeja, para tudo na hora.
 
 ## Claude e outros assistentes (MCP)
 
@@ -397,23 +360,21 @@ assistente não entram no histórico nem nas Estatísticas.
 leitura* (as ferramentas de escrita nem aparecem para o assistente) ou *Leitura e escrita*. Vale na
 hora, sem reiniciar o app. Nenhuma chave de API fica no app: quem pensa é o assistente.
 
-**Como funciona.** O cliente abre `dicionario.exe --mcp`. Esse processo não abre janela: ele liga o
+**Como funciona.** O cliente abre `dicionario --mcp`. Esse processo não abre janela: ele liga o
 stdio ao app que está na bandeja por uma conexão em `127.0.0.1` protegida por uma chave aleatória
 (gravada em `mcp.json` na pasta de dados do app e trocada a cada vez que o app abre). Se o app
 estiver fechado, ele é aberto na bandeja. Assim o servidor usa os dicionários, o tradutor e o
 corretor já carregados, e o que o assistente grava aparece na hora na janela. Nada sai do
 computador além do que o próprio assistente manda para a nuvem dele.
 
-### Ligar no Claude Desktop (Windows)
+### Ligar no Claude Desktop
 
 1. Instale o [Claude Desktop](https://claude.ai/download) e abra-o uma vez.
 2. No Dicionário, abra **Configurações › Claude e assistentes (MCP)**, escolha *Somente leitura* ou
    *Leitura e escrita* e clique em **Salvar**. A seção mostra "Servidor ligado neste computador".
 3. Clique em **Adicionar ao Claude Desktop**. O app põe o servidor `dicionario` no
    `claude_desktop_config.json` sem mexer nos outros servidores e guarda uma cópia do arquivo
-   anterior em `claude_desktop_config.json.bak`. Ele procura o arquivo nos dois lugares que o
-   Claude usa no Windows: `%APPDATA%\Claude` (instalador `.exe`) e
-   `%LOCALAPPDATA%\Packages\Claude_…\LocalCache\Roaming\Claude` (Microsoft Store/MSIX).
+   anterior em `claude_desktop_config.json.bak`. O arquivo fica em `~/.config/Claude`.
 4. Feche o Claude Desktop pelo ícone da bandeja (**Sair**; fechar a janela não basta) e abra de
    novo. Em **Configurações › Desenvolvedor** (ou no menu de ferramentas da conversa) aparece
    `dicionario` com as ferramentas.
@@ -428,14 +389,14 @@ existir):
 {
   "mcpServers": {
     "dicionario": {
-      "command": "C:\\caminho\\para\\dicionario.exe",
+      "command": "/caminho/para/dicionario",
       "args": ["--mcp"]
     }
   }
 }
 ```
 
-No Claude Code: `claude mcp add dicionario -- "C:\caminho\para\dicionario.exe" --mcp`.
+No Claude Code: `claude mcp add dicionario -- /caminho/para/dicionario --mcp`.
 
 Se o app mudar de pasta, a seção avisa e o botão vira **Atualizar no Claude Desktop**. Se o MCP
 estiver desligado ou o app não abrir, o servidor continua respondendo com uma única ferramenta,
@@ -444,7 +405,7 @@ em **Configurações › Desenvolvedor › dicionario › Abrir log** no Claude 
 
 Para testar sem o Claude, com o app aberto (`npm run tauri dev`) e o MCP ligado, o
 [MCP Inspector](https://github.com/modelcontextprotocol/inspector) abre uma página com as
-ferramentas: `npx @modelcontextprotocol/inspector target\debug\dicionario.exe --mcp`.
+ferramentas: `npx @modelcontextprotocol/inspector target/debug/dicionario --mcp`.
 
 ## Decisões padrão
 

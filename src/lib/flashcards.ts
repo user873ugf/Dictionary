@@ -34,5 +34,5 @@ export function summary(total: number, skipped: number): string {
 
 /** Nome do arquivo no caminho salvo, para a mensagem. */
 export function fileName(path: string): string {
-  return path.split(/[\\/]/).pop() ?? path;
+  return path.split("/").pop() ?? path;
 }

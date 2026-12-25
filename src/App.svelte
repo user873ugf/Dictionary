@@ -110,13 +110,10 @@
     info
       ? `Dica: selecione um texto em qualquer programa e aperte ${formatShortcut(
           info.settings.shortcuts.translate,
-          info.os,
         )} para traduzir ou ${formatShortcut(
           info.settings.shortcuts.dictionary,
-          info.os,
         )} para abrir no dicionário ou ${formatShortcut(
           info.settings.shortcuts.check,
-          info.os,
         )} para corrigir.`
       : undefined,
   );
@@ -160,7 +157,7 @@
         <CheckPage
           bind:this={checkPage}
           onword={open}
-          shortcut={info ? formatShortcut(info.settings.shortcuts.check, info.os) : undefined}
+          shortcut={info ? formatShortcut(info.settings.shortcuts.check) : undefined}
         />
       </div>
       {#if page === "history"}

@@ -5,7 +5,7 @@
 //! ```text
 //! languagetool/
 //!   LanguageTool-6.6/languagetool-server.jar   (e as outras bibliotecas)
-//!   jre/jdk-21…-jre/bin/java(.exe)             (Eclipse Temurin)
+//!   jre/jdk-21…-jre/bin/java                   (Eclipse Temurin)
 //!   version.txt
 //! ```
 //!
@@ -45,14 +45,10 @@ pub struct Install {
     pub version: Option<String>,
 }
 
-fn java_name() -> &'static str {
-    if cfg!(windows) { "java.exe" } else { "java" }
-}
-
 /// Procura `bin/java` até alguns níveis abaixo de `dir`
-/// (`jre/jdk-21-jre/bin/java`, `jre/jdk-21-jre/Contents/Home/bin/java` no Mac).
+/// (`jre/jdk-21-jre/bin/java`).
 fn find_java(dir: &Path, depth: u32) -> Option<PathBuf> {
-    let candidate = dir.join("bin").join(java_name());
+    let candidate = dir.join("bin").join("java");
     if candidate.is_file() {
         return Some(candidate);
     }
@@ -138,8 +134,7 @@ impl Default for InstallOptions {
 pub const CANCELLED: &str = "Instalação cancelada.";
 
 fn agent() -> ureq::Agent {
-    // ring como provedor do rustls, como no resto do projeto (compila no
-    // Windows sem NASM/CMake).
+    // ring como provedor do rustls, como no resto do projeto.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     ureq::Agent::config_builder()
@@ -148,19 +143,13 @@ fn agent() -> ureq::Agent {
         .new_agent()
 }
 
-fn os_arch() -> Result<(&'static str, &'static str), String> {
-    let os = match std::env::consts::OS {
-        "windows" => "windows",
-        "linux" => "linux",
-        "macos" => "mac",
-        other => return Err(format!("sem Java pronto para {other}")),
-    };
-    let arch = match std::env::consts::ARCH {
-        "x86_64" => "x64",
-        "aarch64" => "aarch64",
-        other => return Err(format!("sem Java pronto para {other}")),
-    };
-    Ok((os, arch))
+/// Arquitetura no nome que o Adoptium usa.
+fn java_arch() -> Result<&'static str, String> {
+    match std::env::consts::ARCH {
+        "x86_64" => Ok("x64"),
+        "aarch64" => Ok("aarch64"),
+        other => Err(format!("sem Java pronto para {other}")),
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -184,9 +173,9 @@ pub struct AdoptiumPackage {
 
 /// Consulta na API do Adoptium o JRE mais recente para este sistema.
 pub fn java_package(agent: &ureq::Agent) -> Result<AdoptiumPackage, String> {
-    let (os, arch) = os_arch()?;
+    let arch = java_arch()?;
     let url = format!(
-        "https://api.adoptium.net/v3/assets/latest/{JAVA_MAJOR}/hotspot?architecture={arch}&image_type=jre&os={os}&vendor=eclipse"
+        "https://api.adoptium.net/v3/assets/latest/{JAVA_MAJOR}/hotspot?architecture={arch}&image_type=jre&os=linux&vendor=eclipse"
     );
     let body = agent
         .get(&url)
@@ -413,7 +402,7 @@ mod tests {
         fs::write(root.join("LanguageTool-6.6/languagetool-server.jar"), "").unwrap();
         let bin = root.join("jre/jdk-21.0.5+11-jre/bin");
         fs::create_dir_all(&bin).unwrap();
-        fs::write(bin.join(java_name()), "").unwrap();
+        fs::write(bin.join("java"), "").unwrap();
         fs::write(root.join("version.txt"), "6.6\n").unwrap();
 
         let found = find_install(&[data.join("nada"), data.clone()]).unwrap();
@@ -421,7 +410,7 @@ mod tests {
             found.server_jar,
             root.join("LanguageTool-6.6/languagetool-server.jar")
         );
-        assert_eq!(found.java, Some(bin.join(java_name())));
+        assert_eq!(found.java, Some(bin.join("java")));
         assert_eq!(found.version.as_deref(), Some("6.6"));
         uninstall(&data).unwrap();
         assert_eq!(find_install(std::slice::from_ref(&data)), None);
@@ -457,12 +446,8 @@ mod tests {
             h.set_size(data.len() as u64);
             h.set_mode(0o755);
             h.set_cksum();
-            b.append_data(
-                &mut h,
-                format!("jdk-21-jre/Contents/Home/bin/{}", java_name()),
-                &data[..],
-            )
-            .unwrap();
+            b.append_data(&mut h, "jdk-21-jre/bin/java", &data[..])
+                .unwrap();
             b.into_inner().unwrap().finish().unwrap();
         }
         extract(&tar_path, &dir.join("jre")).unwrap();
@@ -473,10 +458,10 @@ mod tests {
 
     #[test]
     fn reads_adoptium_answer() {
-        let json = r#"[{"binary":{"architecture":"x64","os":"windows","package":{"checksum":"ab12","link":"https://github.com/adoptium/temurin21-binaries/releases/download/x/OpenJDK21U-jre_x64_windows_hotspot_21.0.5_11.zip","name":"OpenJDK21U-jre_x64_windows_hotspot_21.0.5_11.zip","size":47000000}},"release_name":"jdk-21.0.5+11"}]"#;
+        let json = r#"[{"binary":{"architecture":"x64","os":"linux","package":{"checksum":"ab12","link":"https://github.com/adoptium/temurin21-binaries/releases/download/x/OpenJDK21U-jre_x64_linux_hotspot_21.0.5_11.tar.gz","name":"OpenJDK21U-jre_x64_linux_hotspot_21.0.5_11.tar.gz","size":47000000}},"release_name":"jdk-21.0.5+11"}]"#;
         let p = parse_adoptium(json).unwrap();
         assert_eq!(p.checksum, "ab12");
-        assert!(p.name.ends_with(".zip"));
+        assert!(p.name.ends_with(".tar.gz"));
         assert!(parse_adoptium("[]").is_err());
     }
 }

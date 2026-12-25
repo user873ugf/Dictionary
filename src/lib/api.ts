@@ -31,14 +31,12 @@ export interface GrammarSettings {
 /** Corretor no PC inteiro (fase 8B). */
 export interface MonitorSettings {
   enabled: boolean;
-  /** Executáveis que nunca são lidos ("KeePass.exe"). */
+  /** Executáveis que nunca são lidos ("keepassxc"). */
   excluded_apps: string[];
   /** Tempo parado antes de verificar (ms). */
   idle_ms: number;
   /** Aparência das marcas de cada tipo de erro. */
   underline: UnderlineStyles;
-  /** Ler a imagem do campo (OCR) quando o app não informa a posição das palavras. */
-  ocr: boolean;
 }
 
 export interface Settings {
@@ -86,8 +84,6 @@ export function mcpAddToClaude(): Promise<string[]> {
 export interface AppInfo {
   name: string;
   version: string;
-  os: string;
-  selection_backend: string;
   settings: Settings;
 }
 
@@ -107,14 +103,12 @@ export interface SettingsView {
   defaults: Settings;
   status: Report;
   autostart_enabled: boolean | null;
-  os: string;
 }
 
 export interface CaptureResult {
   id: number;
   action: Action;
   text: string | null;
-  method: "ui_automation" | "clipboard" | "primary_selection" | null;
   truncated: boolean;
   kind: QueryKind;
   error: string | null;

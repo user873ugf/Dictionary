@@ -2,8 +2,7 @@
 //!
 //! Os pacotes guardam a URL do áudio no Wikimedia Commons. Na primeira vez
 //! que uma pronúncia é tocada, o arquivo é baixado e guardado na pasta de
-//! cache do app (`%LOCALAPPDATA%\io.github.user873ugf.dicionario\audio` no
-//! Windows); daí em diante toca sem internet. Sem áudio (ou sem internet na
+//! cache do app (`~/.cache/io.github.user873ugf.dicionario/audio`); daí em diante toca sem internet. Sem áudio (ou sem internet na
 //! primeira vez), a interface usa a voz do sistema.
 
 use std::fs;
@@ -40,7 +39,7 @@ pub fn cache_name(url: &str) -> Option<String> {
             }
         })
         .collect();
-    // Nomes de arquivo muito longos falham no Windows; guarda o fim, que tem a extensão.
+    // Nomes de arquivo muito longos falham no sistema de arquivos; guarda o fim, que tem a extensão.
     let start = name.len().saturating_sub(180);
     Some(name[start..].to_string())
 }
