@@ -4,8 +4,8 @@ Dicionário (PT→PT, EN→EN, EN→PT) e tradutor 100% offline para Arch Linux 
 Hyprland. Fica na bandeja do sistema e é chamado por atalho sobre o texto
 selecionado. Feito com Rust, Tauri 2 e Svelte 5 + TypeScript.
 
-> Só Arch Linux é suportado. A última versão que roda no Windows está na tag
-> [`windows-final`](https://github.com/user873ugf/dictionary/tree/windows-final).
+> Só Arch Linux é suportado. A última versão que roda no Windows está no commit
+> [`d99633d`](https://github.com/user873ugf/dictionary/tree/d99633db47d88df3c162c296e9423310871250e3).
 >
 > Ainda em adaptação para o Hyprland: os atalhos globais e a posição do popup
 > (etapa 3) e o corretor no PC inteiro (etapas 4 e 5).

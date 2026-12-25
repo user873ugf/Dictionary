@@ -48,11 +48,11 @@ Observações:
 ## Só Arch Linux com Hyprland
 
 - Desde 25/12/2026 o app é feito só para Arch Linux com Hyprland. O código de Windows e macOS saiu,
-  e o CI roda só num contêiner do Arch. A tag `windows-final` guarda a última versão com Windows.
+  e o CI roda só num contêiner do Arch. O commit `d99633d` é a última versão com Windows.
 - O núcleo (dicionário, tradutor, corretor, histórico, flashcards, MCP) foi reaproveitado. Saiu só o
   que lia e marcava os outros programas no Windows: UI Automation, OCR, a janela transparente do
   sublinhado, o selo e o balão. O desenho dessas telas (`Balloon.svelte`, `overlay.rs`) e o
-  deslocamento das marcas enquanto se digita (`shift_issues`) estão na tag, para consulta.
+  deslocamento das marcas enquanto se digita (`shift_issues`) estão nesse commit, para consulta.
 - Sem instalador do Tauri (`bundle.active: false`): o pacote será um PKGBUILD.
 
 ## Leitura do campo em foco
