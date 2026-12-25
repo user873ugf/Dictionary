@@ -293,7 +293,11 @@ fn juntar(
     };
     let mut achou = texto.is_some();
     if tem_filhos {
-        for filho in atspi.filhos(no) {
+        let mut filhos = atspi.embutidos(no);
+        if filhos.is_empty() {
+            filhos = atspi.filhos(no);
+        }
+        for filho in filhos {
             if atspi.papel(&filho) != Some(atspi::PAPEL_SENHA) {
                 achou |= juntar(atspi, &filho, origem, saida, elementos);
             }

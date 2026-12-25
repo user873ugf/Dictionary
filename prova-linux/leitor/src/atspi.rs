@@ -16,6 +16,8 @@ pub type Erro = Box<dyn std::error::Error>;
 
 const ACESSIVEL: &str = "org.a11y.atspi.Accessible";
 const TEXTO: &str = "org.a11y.atspi.Text";
+const HIPERTEXTO: &str = "org.a11y.atspi.Hypertext";
+const HIPERLINK: &str = "org.a11y.atspi.Hyperlink";
 const COMPONENTE: &str = "org.a11y.atspi.Component";
 const PROPRIEDADES: &str = "org.freedesktop.DBus.Properties";
 const EVENTO_OBJETO: &str = "org.a11y.atspi.Event.Object";
@@ -162,6 +164,26 @@ impl Atspi {
             .unwrap_or_default()
             .into_iter()
             .map(|(dono, caminho)| No { dono, caminho })
+            .collect()
+    }
+
+    /// Só os filhos que têm um marcador `OBJETO` no texto do elemento. O
+    /// Chromium também lista como filhos os pedaços de texto que já estão no
+    /// próprio elemento, e ler todos repetiria palavras. Vazio se o programa
+    /// não oferece essa informação.
+    pub fn embutidos(&self, no: &No) -> Vec<No> {
+        let total: i32 = self
+            .chamar(no, HIPERTEXTO, "GetNLinks", &())
+            .unwrap_or_default();
+        (0..total)
+            .filter_map(|i| {
+                let (dono, caminho): (String, OwnedObjectPath) =
+                    self.chamar(no, HIPERTEXTO, "GetLink", &(i,)).ok()?;
+                let (dono, caminho): (String, OwnedObjectPath) = self
+                    .chamar(&No { dono, caminho }, HIPERLINK, "GetObject", &(0i32,))
+                    .ok()?;
+                Some(No { dono, caminho })
+            })
             .collect()
     }
 
