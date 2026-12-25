@@ -97,8 +97,9 @@ cargo run --release -- --marcar
 | Obsidian 1.16.2 | todas as palavras com posição, em 69 ms; marcas no lugar em toda a nota |
 | Discord | "funcionou da mesma forma", pelo relato do usuário |
 
-Telegram, Claude, Notion, Anki e Zoom não foram testados. Ressalva do usuário: ao redimensionar na horizontal, o resultado é aceitável,
-mas não tão bom quanto ao mover.
+Telegram, Claude, Notion, Anki e Zoom não foram testados. Ressalva do usuário:
+ao redimensionar na horizontal, o resultado é aceitável, mas não tão bom quanto
+ao mover.
 
 No mesmo dia, fora da VM do usuário:
 
