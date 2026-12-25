@@ -1,0 +1,15 @@
+[package]
+name = "leitor"
+description = "Prova de conceito: lê o campo em foco pela acessibilidade do Linux (AT-SPI) e mostra a posição de cada palavra."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+publish = false
+
+# Fora do workspace do app: na VM só esta peça é compilada.
+[workspace]
+
+[dependencies]
+serde = "1"
+serde_json = "1"
+zbus = "5"

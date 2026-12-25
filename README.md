@@ -90,6 +90,7 @@ crates/
   focus-text/           # campo de texto em foco (UI Automation) para o corretor global
 builder/                # CLI que gera os pacotes .sqlite (fase 2)
 data/                   # dumps e pacotes gerados (fora do Git)
+prova-linux/            # prova de conceito no Hyprland: leitor AT-SPI e plugin (veja o README dela)
 docs/                   # decisões e arquitetura
 .github/workflows/      # CI
 ```

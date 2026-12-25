@@ -36,6 +36,21 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: npm run check
 
+  prova-linux:
+    name: Leitor da prova de conceito (Linux)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: prova-linux/leitor
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
   test-build:
     name: Testes e build (${{ matrix.platform }})
     strategy:
