@@ -340,10 +340,10 @@ com uma cor por tipo, e um selo no canto do campo conta quantos são. Clicar num
 no selo) abre um balão com a explicação; clicar numa correção a copia. O app não altera o texto dos
 outros programas.
 
-Para ligar: baixe o corretor na aba **Corrigir** e clique em **Ligar** no painel "Corretor no PC
-inteiro" (ou use **Configurações › Corretor no PC inteiro**). Na primeira vez, o app compila o plugin
-que desenha as marcas, o que leva cerca de um minuto; depois disso, só quando o Hyprland muda de
-versão. O painel mostra em qual programa o corretor está e, se um campo não for lido, por quê.
+Para ligar: na aba **Corrigir**, clique em **Baixar e ligar no PC inteiro**. Se o corretor já foi
+baixado, clique em **Ligar** no painel "Corretor no PC inteiro" (ou use
+**Configurações › Corretor no PC inteiro**). Na primeira vez, o app compila o plugin que
+desenha as marcas, o que leva cerca de um minuto; depois disso, só quando o Hyprland muda de versão. O painel mostra em qual programa o corretor está e, se um campo não for lido, por quê.
 
 **Brave, Discord, Obsidian e outros feitos em Chromium** só informam o texto quando são abertos com
 `--force-renderer-accessibility`. Feche o programa por completo e abra assim:

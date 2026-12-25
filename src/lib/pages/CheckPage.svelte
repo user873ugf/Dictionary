@@ -8,6 +8,7 @@
   import LanguageSpans from "../components/LanguageSpans.svelte";
   import MonitorPanel from "../components/MonitorPanel.svelte";
   import { formatMillis } from "../format";
+  import { monitorSetEnabled } from "../monitor";
   import { getSettings } from "../api";
   import { cssText, defaultStyles, inlineMarkCss, styleFor, type UnderlineStyles } from "../underline";
   import {
@@ -56,6 +57,15 @@
       if (v.settings.monitor.underline) markStyles = v.settings.monitor.underline;
     })
     .catch(() => {});
+  /** Baixa o corretor e já deixa ligado o que marca os erros nos outros programas. */
+  async function installEverywhere() {
+    try {
+      await monitorSetEnabled(true);
+    } finally {
+      await grammarInstall();
+    }
+  }
+
   const inlineSegments = $derived(
     session.stale || session.checkedText === null ? [] : segments(session.text, session.issues, visible),
   );
@@ -212,7 +222,10 @@
     {#if status.install_error}
       <p class="error">A instalação falhou: {status.install_error}</p>
     {/if}
-    <button type="button" class="primary" onclick={() => grammarInstall()}>Baixar o corretor</button>
+    <div class="choices">
+      <button type="button" class="primary" onclick={installEverywhere}>Baixar e ligar no PC inteiro</button>
+      <button type="button" onclick={() => grammarInstall()}>Baixar só para esta aba</button>
+    </div>
   </section>
 {:else}
   <div class="editor">
@@ -374,6 +387,11 @@
 {/if}
 
 <style>
+  .choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
   .head {
     display: flex;
     align-items: center;
