@@ -2,8 +2,9 @@
 //!
 //! Os pacotes guardam a URL do áudio no Wikimedia Commons. Na primeira vez
 //! que uma pronúncia é tocada, o arquivo é baixado e guardado na pasta de
-//! cache do app (`~/.cache/io.github.user873ugf.dicionario/audio`); daí em diante toca sem internet. Sem áudio (ou sem internet na
-//! primeira vez), a interface usa a voz do sistema.
+//! cache do app (`~/.cache/io.github.user873ugf.dicionario/audio`); daí em
+//! diante toca sem internet. Sem áudio (ou sem internet na primeira vez), a
+//! interface usa a voz do sistema.
 
 use std::fs;
 use std::io::Read;
