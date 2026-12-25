@@ -83,6 +83,8 @@ fn free_port() -> Result<u16, String> {
 
 pub struct Server {
     child: Mutex<Child>,
+    /// Fecha o Java se o app cair (veja [`watchdog`]).
+    watchdog: Mutex<Option<Child>>,
     port: u16,
     agent: ureq::Agent,
     log: Option<PathBuf>,
@@ -134,8 +136,10 @@ impl Server {
                 format!("não consegui abrir o Java ({}): {e}", java.display())
             }
         })?;
+        let watchdog = watchdog(child.id());
         Ok(Server {
             child: Mutex::new(child),
+            watchdog: Mutex::new(watchdog),
             port,
             agent: local_agent(),
             log: log.map(Path::to_path_buf),
@@ -233,6 +237,10 @@ impl Server {
 
     /// Fecha o servidor.
     pub fn stop(&self) {
+        if let Some(mut watchdog) = self.watchdog.lock().unwrap().take() {
+            let _ = watchdog.kill();
+            let _ = watchdog.wait();
+        }
         let mut child = self.child.lock().unwrap();
         let _ = child.kill();
         let _ = child.wait();
@@ -243,6 +251,19 @@ impl Drop for Server {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+/// Processo que espera o app sumir, mesmo sem aviso, e então fecha o Java, que
+/// senão ficaria aberto com até 1 GB de memória. Ele lê um cano que só o app
+/// segura: quando o app acaba, a leitura termina.
+fn watchdog(java: u32) -> Option<Child> {
+    Command::new("sh")
+        .args(["-c", "read -r _; kill \"$1\"", "sh", &java.to_string()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()
 }
 
 fn local_agent() -> ureq::Agent {
@@ -300,5 +321,16 @@ mod tests {
             version: None,
         };
         assert_eq!(java_command(&install), PathBuf::from("lt/jre/bin/java"));
+    }
+
+    #[test]
+    fn java_closes_when_the_app_is_gone() {
+        let mut java = Command::new("sleep").arg("30").spawn().unwrap();
+        let mut guard = watchdog(java.id()).unwrap();
+        assert!(matches!(java.try_wait(), Ok(None)));
+        // O app caiu: o sistema fecha o cano.
+        drop(guard.stdin.take());
+        guard.wait().unwrap();
+        assert!(!java.wait().unwrap().success());
     }
 }

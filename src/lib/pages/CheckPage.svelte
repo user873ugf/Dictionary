@@ -204,6 +204,11 @@
       ele). Com o corretor aberto, o app usa de 500 MB a 1 GB de memória a mais.
       {#if status.install_dir}Ele fica em <code>{status.install_dir}</code>.{/if}
     </p>
+    <p class="note">
+      Depois do download, esta aba mostra a caixa para colar um texto, os erros por tipo, o dicionário
+      pessoal e o corretor no PC inteiro, que marca os erros em qualquer programa enquanto você
+      escreve.
+    </p>
     {#if status.install_error}
       <p class="error">A instalação falhou: {status.install_error}</p>
     {/if}

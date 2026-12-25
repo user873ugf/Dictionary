@@ -12,6 +12,7 @@ members = [
     "crates/flashcards-core",
     "crates/lang-detect",
     "crates/focus-text",
+    "crates/hypr",
     "builder",
 ]
 
@@ -31,6 +32,7 @@ mcp-core = { path = "crates/mcp-core" }
 flashcards-core = { path = "crates/flashcards-core" }
 lang-detect = { path = "crates/lang-detect" }
 focus-text = { path = "crates/focus-text" }
+hypr = { path = "crates/hypr" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.44", features = ["bundled"] }

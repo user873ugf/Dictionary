@@ -14,7 +14,7 @@ describe("corretor global", () => {
   });
 
   it("descreve o estado", () => {
-    const base = { enabled: true, paused: false, supported: true };
+    const base = { enabled: true, paused: false, marks: { state: "ready" as const } };
     const skipped: MonitorStatus = {
       ...base,
       state: "skipped",
@@ -30,10 +30,18 @@ describe("corretor global", () => {
       state: "watching" as const,
       app: "gnome-text-editor",
       control: "entry",
+      marked: 1,
+      positions: true,
     };
     expect(describeStatus({ ...watching, errors: 0 })).toContain("gnome-text-editor");
-    expect(describeStatus({ ...watching, errors: 1 })).toContain("1 erro.");
-    expect(describeStatus({ ...watching, errors: 2 })).toContain("2 erros.");
+    expect(describeStatus({ ...watching, errors: 1 })).toContain("1 erro, 1 marcado na tela.");
+    expect(describeStatus({ ...watching, errors: 2, marked: 2 })).toContain(
+      "2 erros, 2 marcados na tela.",
+    );
+    expect(describeStatus({ ...watching, errors: 2, positions: false })).toContain("só com o selo");
+    expect(
+      describeStatus({ ...watching, errors: 2, marks: { state: "building" } }),
+    ).toContain("2 erros.");
   });
 
   it("conta as frases por idioma", () => {

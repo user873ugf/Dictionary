@@ -259,7 +259,6 @@
 
   <section class="card">
     <h2>Corretor no PC inteiro</h2>
-    <p class="help">Ainda não lê os programas do Linux: a leitura e as marcas estão sendo refeitas.</p>
     <label class="toggle">
       <input type="checkbox" bind:checked={draft.monitor.enabled} onchange={() => (saved = null)} />
       Acompanhar o que eu escrevo em qualquer app e apontar os erros
@@ -267,10 +266,10 @@
     <p class="help after">
       O app lê só o campo em que você está digitando (pela acessibilidade do sistema), quando você
       para de digitar, e corrige cada frase no idioma dela. Não é um registro de teclas: o texto fica
-      só na memória durante a verificação e é descartado; nada vai para o disco nem sai do
-      computador. Campos de senha e de cartão ou código nunca são lidos. Dá para pausar pelo ícone
-      da bandeja. Os erros ficam sublinhados no próprio app; clique numa palavra sublinhada para ver
-      a explicação e a correção. O histórico guarda só o erro (palavra, tipo, regra e correção), sem
+      só na memória, enquanto o campo está em uso, e é descartado; nada vai para o disco nem sai do
+      computador. Campos de senha e de cartão ou código e os terminais nunca são lidos. Dá para
+      pausar pelo ícone da bandeja. Os erros ficam marcados no próprio app; clique numa palavra
+      marcada ou no selo para ver a explicação e a correção. O histórico guarda só o erro (palavra, tipo, regra e correção), sem
       a frase nem o app.
     </p>
     <label class="block">

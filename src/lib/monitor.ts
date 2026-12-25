@@ -6,6 +6,7 @@ export type SkipReason =
   | "password"
   | "sensitive"
   | "excluded_app"
+  | "terminal"
   | "own_app"
   | "read_only"
   | "not_editable"
@@ -29,14 +30,25 @@ export type Watch =
       control: string;
       /** Erros na última verificação deste texto. */
       errors: number;
+      /** Erros marcados na tela agora. */
+      marked: number;
+      /** O programa informa a posição das palavras (sem isso, só há o selo). */
+      positions: boolean;
     }
   | { state: "checking"; app: string }
+  | { state: "error"; message: string };
+
+/** O plugin do Hyprland que desenha as marcas nas janelas. */
+export type MarksStatus =
+  | { state: "off" }
+  | { state: "building" }
+  | { state: "ready" }
   | { state: "error"; message: string };
 
 export type MonitorStatus = Watch & {
   enabled: boolean;
   paused: boolean;
-  supported: boolean;
+  marks: MarksStatus;
 };
 
 /** Uma verificação do corretor global, sem o texto nem as frases. */
@@ -58,11 +70,25 @@ export function monitorSetPaused(paused: boolean): Promise<MonitorStatus> {
   return invoke<MonitorStatus>("monitor_set_paused", { paused });
 }
 
+/** A mesma opção das Configurações, salva na hora. */
+export function monitorSetEnabled(enabled: boolean): Promise<void> {
+  return invoke("monitor_set_enabled", { enabled });
+}
+
+export function monitorRecheck(): Promise<void> {
+  return invoke("monitor_recheck");
+}
+
+/** Liga de novo o plugin das marcas, depois de um erro. */
+export function marksRetry(): Promise<void> {
+  return invoke("marks_retry");
+}
+
 /** Frase curta sobre o estado, para o modo de teste. */
 export function describeStatus(s: MonitorStatus): string {
   switch (s.state) {
     case "off":
-      return "Desligado. Ligue em Configurações › Corretor no PC inteiro.";
+      return "Desligado. Ligue para marcar os erros em qualquer programa enquanto você escreve.";
     case "paused":
       return "Pausado.";
     case "unsupported":
@@ -74,7 +100,11 @@ export function describeStatus(s: MonitorStatus): string {
     case "watching": {
       const base = `Lendo ${s.app} (${s.control}).`;
       if (!s.errors) return `${base} Verifica quando você para de digitar.`;
-      return `${base} ${s.errors === 1 ? "1 erro" : `${s.errors} erros`}.`;
+      const errors = s.errors === 1 ? "1 erro" : `${s.errors} erros`;
+      if (s.marks.state !== "ready") return `${base} ${errors}.`;
+      if (!s.positions)
+        return `${base} ${errors}, só com o selo: este app não informa a posição das palavras.`;
+      return `${base} ${errors}, ${s.marked} marcado${s.marked === 1 ? "" : "s"} na tela.`;
     }
     case "checking":
       return `Verificando o texto em ${s.app}…`;

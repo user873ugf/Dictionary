@@ -21,6 +21,5 @@ vite.config.ts.timestamp-*
 .env
 .env.*
 
-# Prova de conceito no Hyprland
-prova-linux/leitor/target/
-prova-linux/plugin/*.so
+# Plugin do Hyprland
+/plugin-hyprland/*.so
