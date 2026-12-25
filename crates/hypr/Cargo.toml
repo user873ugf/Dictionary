@@ -1,0 +1,11 @@
+[package]
+name = "hypr"
+description = "Conversa com o Hyprland pelos sockets dele: pedidos (como o hyprctl) e eventos."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

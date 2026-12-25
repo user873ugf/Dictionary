@@ -1,13 +1,15 @@
 [package]
 name = "focus-text"
-description = "Regras de leitura do campo de texto em foco para o corretor no PC inteiro, só em memória."
+description = "Leitura do campo de texto em foco (AT-SPI) para o corretor no PC inteiro, só em memória."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
 
 [dependencies]
+hypr.workspace = true
 serde.workspace = true
+zbus = "5"
 
 [dev-dependencies]
 serde_json.workspace = true

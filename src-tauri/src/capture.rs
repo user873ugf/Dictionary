@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::popup;
 use crate::shortcuts::Action;
@@ -34,7 +34,7 @@ pub struct CaptureState {
     last: Mutex<Option<CaptureResult>>,
 }
 
-pub fn last<R: Runtime>(app: &AppHandle<R>) -> Option<CaptureResult> {
+pub fn last(app: &AppHandle) -> Option<CaptureResult> {
     app.state::<CaptureState>().last.lock().unwrap().clone()
 }
 
@@ -80,19 +80,13 @@ fn build(
 
 /// Dispara a captura numa thread separada (a leitura pode levar algumas
 /// centenas de ms). Ignora o atalho se uma captura já estiver em andamento.
-pub fn trigger<R: Runtime>(app: &AppHandle<R>, action: Action) {
+pub fn trigger(app: &AppHandle, action: Action) {
     let state = app.state::<CaptureState>();
     if state.busy.swap(true, Ordering::AcqRel) {
         return;
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        // Se o popup estiver aberto, ele está com o foco: esconde e devolve
-        // o foco ao app de onde vem a seleção.
-        if popup::is_visible(&app) {
-            popup::hide(&app);
-            std::thread::sleep(Duration::from_millis(120));
-        }
         let start = Instant::now();
         let result = selection::capture();
         let state = app.state::<CaptureState>();

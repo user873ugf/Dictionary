@@ -1,12 +1,22 @@
-//! Atalhos globais: validação, aviso de conflitos e registro no sistema.
+//! Atalhos globais: validação, aviso de conflitos e registro no Hyprland.
+//!
+//! No Wayland um programa não registra atalhos sozinho. O app os põe na
+//! configuração do Hyprland que está em uso (sem mexer no arquivo do usuário), e
+//! o Hyprland avisa o app por um evento quando um deles é apertado.
 
 use std::sync::Mutex;
 
+use hypr::{Bind, Hyprland, lua_string};
+use keyboard_types::{Code, Modifiers};
 use serde::Serialize;
-use tauri::{AppHandle, Manager, Runtime};
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
+use tauri::{AppHandle, Manager};
 
+use crate::desktop::{self, EVENT_PREFIX};
 use crate::settings::Shortcuts;
+
+/// Começo da descrição dos atalhos do app, para reconhecê-los na lista do
+/// Hyprland.
+pub const DESCRIPTION_PREFIX: &str = "Dicionário: ";
 
 /// O que cada atalho faz.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -20,6 +30,28 @@ pub enum Action {
 
 impl Action {
     pub const ALL: [Action; 3] = [Action::Translate, Action::Dictionary, Action::Check];
+
+    /// Nome no evento do Hyprland e na linha de comando (`dicionario
+    /// --traduzir`).
+    pub fn id(self) -> &'static str {
+        match self {
+            Action::Translate => "traduzir",
+            Action::Dictionary => "dicionario",
+            Action::Check => "corrigir",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Action> {
+        Action::ALL.into_iter().find(|a| a.id() == id)
+    }
+
+    fn description(self) -> &'static str {
+        match self {
+            Action::Translate => "traduzir a seleção",
+            Action::Dictionary => "procurar a seleção",
+            Action::Check => "corrigir a seleção",
+        }
+    }
 }
 
 fn accelerator(shortcuts: &Shortcuts, action: Action) -> &str {
@@ -64,10 +96,130 @@ impl Report {
     }
 }
 
+/// Uma tecla com os modificadores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shortcut {
+    mods: Modifiers,
+    key: Code,
+}
+
+/// Lê "CommandOrControl+Alt+T": os modificadores e, no fim, uma tecla.
 pub fn parse(accelerator: &str) -> Result<Shortcut, String> {
-    accelerator
-        .parse::<Shortcut>()
-        .map_err(|_| format!("\"{accelerator}\" não é um atalho válido."))
+    parse_parts(accelerator).ok_or_else(|| format!("\"{accelerator}\" não é um atalho válido."))
+}
+
+fn parse_parts(accelerator: &str) -> Option<Shortcut> {
+    let mut parts: Vec<&str> = accelerator.split('+').map(str::trim).collect();
+    let name = parts.pop()?;
+    let mut mods = Modifiers::empty();
+    for part in parts {
+        mods |= match part.to_lowercase().as_str() {
+            "commandorcontrol" | "cmdorctrl" | "control" | "ctrl" => Modifiers::CONTROL,
+            "alt" | "option" => Modifiers::ALT,
+            "shift" => Modifiers::SHIFT,
+            "super" | "command" | "cmd" => Modifiers::SUPER,
+            _ => return None,
+        };
+    }
+    // "T" e "1" valem por "KeyT" e "Digit1".
+    let mut chars = name.chars();
+    let code = match (chars.next()?, chars.next()) {
+        (c, None) if c.is_ascii_alphabetic() => format!("Key{}", c.to_ascii_uppercase()),
+        (c, None) if c.is_ascii_digit() => format!("Digit{c}"),
+        _ => name.to_string(),
+    };
+    let key = code.parse::<Code>().ok()?;
+    Some(Shortcut { mods, key }).filter(|s| key_name(s.key).is_some())
+}
+
+/// A tecla como o Hyprland a chama. Letras, números e teclas com nome vão pelo
+/// nome; os sinais, pela posição no teclado, que muda com o layout.
+fn key_name(code: Code) -> Option<String> {
+    let name = code.to_string();
+    if let Some(c) = name.strip_prefix("Key").or(name.strip_prefix("Digit")) {
+        return Some(c.to_string());
+    }
+    if is_function_key(code) {
+        return Some(name);
+    }
+    let named = match code {
+        Code::Space => "space",
+        Code::Enter => "Return",
+        Code::Tab => "Tab",
+        Code::Escape => "Escape",
+        Code::Backspace => "BackSpace",
+        Code::Delete => "Delete",
+        Code::Insert => "Insert",
+        Code::Home => "Home",
+        Code::End => "End",
+        Code::PageUp => "Prior",
+        Code::PageDown => "Next",
+        Code::ArrowLeft => "Left",
+        Code::ArrowRight => "Right",
+        Code::ArrowUp => "Up",
+        Code::ArrowDown => "Down",
+        Code::PrintScreen => "Print",
+        Code::Pause => "Pause",
+        Code::Minus => "code:20",
+        Code::Equal => "code:21",
+        Code::BracketLeft => "code:34",
+        Code::BracketRight => "code:35",
+        Code::Semicolon => "code:47",
+        Code::Quote => "code:48",
+        Code::Backquote => "code:49",
+        Code::Backslash => "code:51",
+        Code::Comma => "code:59",
+        Code::Period => "code:60",
+        Code::Slash => "code:61",
+        Code::IntlBackslash => "code:94",
+        Code::IntlRo => "code:97",
+        _ => return None,
+    };
+    Some(named.to_string())
+}
+
+impl Shortcut {
+    /// "CTRL + ALT + T", para o `hl.bind`.
+    fn hyprland_keys(&self) -> String {
+        let mut parts = Vec::new();
+        for (flag, name) in [
+            (Modifiers::SUPER, "SUPER"),
+            (Modifiers::CONTROL, "CTRL"),
+            (Modifiers::ALT, "ALT"),
+            (Modifiers::SHIFT, "SHIFT"),
+        ] {
+            if self.mods.contains(flag) {
+                parts.push(name.to_string());
+            }
+        }
+        parts.extend(key_name(self.key));
+        parts.join(" + ")
+    }
+
+    /// Modificadores como o Hyprland os conta.
+    fn modmask(&self) -> u32 {
+        [
+            (Modifiers::SHIFT, 1),
+            (Modifiers::CONTROL, 4),
+            (Modifiers::ALT, 8),
+            (Modifiers::SUPER, 64),
+        ]
+        .into_iter()
+        .filter(|(flag, _)| self.mods.contains(*flag))
+        .map(|(_, bit)| bit)
+        .sum()
+    }
+
+    fn same_as(&self, bind: &Bind) -> bool {
+        let Some(name) = key_name(self.key) else {
+            return false;
+        };
+        let key = match name.strip_prefix("code:") {
+            Some(code) => bind.keycode.to_string() == code,
+            None => bind.key.eq_ignore_ascii_case(&name),
+        };
+        key && bind.modmask == self.modmask() && bind.submap.is_empty()
+    }
 }
 
 fn is_function_key(code: Code) -> bool {
@@ -194,39 +346,61 @@ pub fn validate(shortcuts: &Shortcuts) -> Report {
     report
 }
 
-fn in_use_message(e: impl std::fmt::Display) -> String {
-    format!("Outro programa já usa esse atalho ou o sistema recusou o registro ({e}).")
+/// Conflitos com os atalhos que o Hyprland já tem (sem contar os do app).
+fn conflicts(shortcuts: &Shortcuts, binds: &[Bind]) -> Report {
+    let mut report = Report::default();
+    for action in Action::ALL {
+        let Ok(shortcut) = parse(accelerator(shortcuts, action)) else {
+            continue;
+        };
+        let taken = binds
+            .iter()
+            .find(|b| !b.description.starts_with(DESCRIPTION_PREFIX) && shortcut.same_as(b));
+        if let Some(bind) = taken {
+            let what = if bind.description.is_empty() {
+                String::new()
+            } else {
+                format!(" (\"{}\")", bind.description)
+            };
+            report.error(
+                action,
+                format!("O seu Hyprland já usa esse atalho para outra coisa{what}."),
+            );
+        }
+    }
+    report
 }
 
-/// Atalhos registrados agora.
+/// Código Lua que troca os atalhos do app pelos novos.
+fn bind_code(wanted: &[(Action, Shortcut)]) -> String {
+    let mut lua = String::from(
+        "for _, atalho in ipairs(dicionario_atalhos or {}) do atalho:remove() end dicionario_atalhos = {}",
+    );
+    for (action, shortcut) in wanted {
+        lua.push_str(&format!(
+            " table.insert(dicionario_atalhos, hl.bind({}, hl.dsp.event({}), {{ description = {} }}))",
+            lua_string(&shortcut.hyprland_keys()),
+            lua_string(&format!("{EVENT_PREFIX}{}", action.id())),
+            lua_string(&format!("{DESCRIPTION_PREFIX}{}", action.description())),
+        ));
+    }
+    lua
+}
+
+/// Atalhos em uso.
 #[derive(Default)]
 struct Active {
-    translate: Option<Shortcut>,
-    dictionary: Option<Shortcut>,
-    check: Option<Shortcut>,
+    shortcuts: Vec<(Action, Shortcut)>,
     /// Pausado enquanto o usuário grava um atalho novo nas configurações.
     paused: bool,
-    /// Erros do último registro (ex.: atalho tomado por outro programa ao iniciar).
+    /// Erros do registro feito ao abrir o app.
     status: Report,
 }
 
 impl Active {
-    fn slot(&mut self, action: Action) -> &mut Option<Shortcut> {
-        match action {
-            Action::Translate => &mut self.translate,
-            Action::Dictionary => &mut self.dictionary,
-            Action::Check => &mut self.check,
-        }
-    }
-
-    fn pairs(&self) -> impl Iterator<Item = (Action, Shortcut)> {
-        [
-            (Action::Translate, self.translate),
-            (Action::Dictionary, self.dictionary),
-            (Action::Check, self.check),
-        ]
-        .into_iter()
-        .filter_map(|(a, s)| s.map(|s| (a, s)))
+    /// Põe no Hyprland o que está aqui.
+    fn send(&self, hypr: &Hyprland) -> Result<(), String> {
+        hypr.eval(&bind_code(if self.paused { &[] } else { &self.shortcuts }))
     }
 }
 
@@ -234,18 +408,8 @@ impl Active {
 #[derive(Default)]
 pub struct ShortcutState(Mutex<Active>);
 
-/// Qual ação corresponde a um atalho disparado.
-pub fn action_for<R: Runtime>(app: &AppHandle<R>, shortcut: &Shortcut) -> Option<Action> {
-    let active = app.state::<ShortcutState>();
-    let active = active.0.lock().unwrap();
-    if active.paused {
-        return None;
-    }
-    active.pairs().find(|(_, s)| s == shortcut).map(|(a, _)| a)
-}
-
 /// Erros do registro atual (para a tela de configurações).
-pub fn status<R: Runtime>(app: &AppHandle<R>) -> Report {
+pub fn status(app: &AppHandle) -> Report {
     app.state::<ShortcutState>()
         .0
         .lock()
@@ -254,131 +418,89 @@ pub fn status<R: Runtime>(app: &AppHandle<R>) -> Report {
         .clone()
 }
 
-/// Testa se os atalhos podem ser registrados (sem trocar os atuais).
-pub fn check_available<R: Runtime>(app: &AppHandle<R>, shortcuts: &Shortcuts) -> Report {
+/// Confere os atalhos sem trocar os atuais.
+pub fn check_available(app: &AppHandle, shortcuts: &Shortcuts) -> Report {
     let mut report = validate(shortcuts);
-    if !report.is_ok() {
-        return report;
-    }
-    let gs = app.global_shortcut();
-    let state = app.state::<ShortcutState>();
-    let active = state.0.lock().unwrap();
-    for field in Action::ALL {
-        let Ok(s) = parse(accelerator(shortcuts, field)) else {
-            continue;
-        };
-        let ours = !active.paused && active.pairs().any(|(_, a)| a == s);
-        if ours {
-            continue;
-        }
-        match gs.register(s) {
-            Ok(()) => {
-                let _ = gs.unregister(s);
-            }
-            Err(e) => report.error(field, in_use_message(e)),
-        }
+    if report.is_ok()
+        && let Some(binds) = desktop::hyprland(app).and_then(|h| h.binds().ok())
+    {
+        report.errors = conflicts(shortcuts, &binds).errors;
     }
     report
 }
 
-/// Registra os atalhos novos no lugar dos atuais. Se algum falhar, volta
-/// aos anteriores e devolve os erros.
-pub fn apply<R: Runtime>(app: &AppHandle<R>, shortcuts: &Shortcuts) -> Result<(), Report> {
-    let report = validate(shortcuts);
+/// Troca os atalhos atuais pelos novos. Se houver conflito, nada muda.
+pub fn apply(app: &AppHandle, shortcuts: &Shortcuts) -> Result<(), Report> {
+    let report = check_available(app, shortcuts);
     if !report.is_ok() {
         return Err(report);
     }
-    let mut wanted = Vec::new();
-    for action in Action::ALL {
-        let s = parse(accelerator(shortcuts, action)).map_err(|_| report.clone())?;
-        wanted.push((action, s));
-    }
+    set(app, shortcuts, Report::default())
+}
 
-    let gs = app.global_shortcut();
+/// Registra os atalhos que não têm erro em `status`.
+fn set(app: &AppHandle, shortcuts: &Shortcuts, status: Report) -> Result<(), Report> {
     let state = app.state::<ShortcutState>();
     let mut active = state.0.lock().unwrap();
-    let previous: Vec<Shortcut> = active.pairs().map(|(_, s)| s).collect();
-    if !active.paused {
-        for s in &previous {
-            let _ = gs.unregister(*s);
-        }
+    let wanted = Action::ALL
+        .into_iter()
+        .filter(|a| !status.errors.iter().any(|i| i.field == *a))
+        .filter_map(|a| Some((a, parse(accelerator(shortcuts, a)).ok()?)))
+        .collect();
+    let previous = std::mem::replace(&mut active.shortcuts, wanted);
+    if let Some(hypr) = desktop::hyprland(app)
+        && let Err(e) = active.send(&hypr)
+    {
+        active.shortcuts = previous;
+        let _ = active.send(&hypr);
+        let mut report = Report::default();
+        report.error(
+            Action::Translate,
+            format!("O Hyprland recusou os atalhos: {e}"),
+        );
+        active.status = report.clone();
+        return Err(report);
     }
-
-    let mut failed = Report::default();
-    let mut registered = Vec::new();
-    for &(field, s) in &wanted {
-        match gs.register(s) {
-            Ok(()) => registered.push(s),
-            Err(e) => failed.error(field, in_use_message(e)),
-        }
-    }
-
-    if !failed.is_ok() {
-        for s in registered {
-            let _ = gs.unregister(s);
-        }
-        if !active.paused {
-            for s in previous {
-                let _ = gs.register(s);
-            }
-        }
-        return Err(failed);
-    }
-
-    if active.paused {
-        for s in registered {
-            let _ = gs.unregister(s);
-        }
-    }
-    for (action, s) in wanted {
-        *active.slot(action) = Some(s);
-    }
-    active.status = Report::default();
+    active.status = status;
     Ok(())
 }
 
-/// Registro feito ao abrir o app. Se falhar, guarda os erros para a tela
-/// de configurações e devolve `false`.
-pub fn apply_at_startup<R: Runtime>(app: &AppHandle<R>, shortcuts: &Shortcuts) -> bool {
-    match apply(app, shortcuts) {
-        Ok(()) => true,
-        Err(report) => {
-            let state = app.state::<ShortcutState>();
-            let mut active = state.0.lock().unwrap();
-            // Guarda os atalhos que funcionaram, para não ficar sem nenhum.
-            let gs = app.global_shortcut();
-            for field in Action::ALL {
-                let failed = report.errors.iter().any(|i| i.field == field);
-                if failed {
-                    continue;
-                }
-                if let Ok(s) = parse(accelerator(shortcuts, field))
-                    && gs.register(s).is_ok()
-                {
-                    *active.slot(field) = Some(s);
-                }
-            }
-            active.status = report;
-            false
-        }
+/// Registro feito ao abrir o app. Se algum atalho tiver problema, registra os
+/// outros, guarda os erros para a tela de configurações e devolve `false`.
+pub fn apply_at_startup(app: &AppHandle, shortcuts: &Shortcuts) -> bool {
+    let report = check_available(app, shortcuts);
+    let ok = report.is_ok();
+    set(app, shortcuts, if ok { Report::default() } else { report }).is_ok() && ok
+}
+
+/// A configuração do Hyprland foi recarregada, e os atalhos sumiram dela.
+pub fn reapply(app: &AppHandle) {
+    let state = app.state::<ShortcutState>();
+    let active = state.0.lock().unwrap();
+    if let Some(hypr) = desktop::hyprland(app)
+        // Logo depois de recarregar o Hyprland pode demorar a responder.
+        && let Err(e) = active.send(&hypr).or_else(|_| active.send(&hypr))
+    {
+        eprintln!("atalhos: {e}");
     }
 }
 
 /// Desliga (ou religa) os atalhos enquanto o usuário grava um novo.
-pub fn set_paused<R: Runtime>(app: &AppHandle<R>, paused: bool) {
-    let gs = app.global_shortcut();
+pub fn set_paused(app: &AppHandle, paused: bool) {
     let state = app.state::<ShortcutState>();
-    let mut active = state.0.lock().unwrap();
-    if active.paused == paused {
-        return;
+    let changed = {
+        let mut active = state.0.lock().unwrap();
+        std::mem::replace(&mut active.paused, paused) != paused
+    };
+    if changed {
+        reapply(app);
     }
-    active.paused = paused;
-    for (_, s) in active.pairs() {
-        let _ = if paused {
-            gs.unregister(s)
-        } else {
-            gs.register(s)
-        };
+}
+
+/// Tira os atalhos do Hyprland, ao fechar o app.
+pub fn shutdown(app: &AppHandle) {
+    if let Some(hypr) = desktop::hyprland(app) {
+        let _ = hypr.eval(&bind_code(&[]));
     }
 }
 
@@ -442,5 +564,53 @@ mod tests {
         let r = validate(&pair("Ctrl+C", "Ctrl+Alt+2"));
         assert!(r.is_ok());
         assert_eq!(r.warnings.len(), 2);
+    }
+
+    #[test]
+    fn keys_in_the_hyprland_way() {
+        let keys = |a: &str| parse(a).unwrap().hyprland_keys();
+        assert_eq!(keys("CommandOrControl+Alt+T"), "CTRL + ALT + T");
+        assert_eq!(keys("Super+Shift+1"), "SUPER + SHIFT + 1");
+        assert_eq!(keys("Alt+F8"), "ALT + F8");
+        assert_eq!(keys("Ctrl+Alt+ArrowUp"), "CTRL + ALT + Up");
+        assert_eq!(keys("Ctrl+Alt+Comma"), "CTRL + ALT + code:59");
+        assert!(parse("Ctrl+").is_err());
+        assert!(parse("T+Ctrl").is_err());
+        assert!(parse("Ctrl+VolumeUp").is_err());
+    }
+
+    #[test]
+    fn binds_carry_the_event_of_each_action() {
+        let lua = bind_code(&[(Action::Translate, parse("Ctrl+Alt+T").unwrap())]);
+        assert!(lua.contains(
+            r#"hl.bind("CTRL + ALT + T", hl.dsp.event("dicionario:traduzir"), { description = "Dicionário: traduzir a seleção" })"#
+        ));
+        for action in Action::ALL {
+            assert_eq!(Action::from_id(action.id()), Some(action));
+        }
+    }
+
+    #[test]
+    fn the_users_own_binds_are_conflicts() {
+        let bind = |modmask, key: &str, keycode, description: &str| Bind {
+            modmask,
+            key: key.into(),
+            keycode,
+            submap: String::new(),
+            description: description.into(),
+        };
+        let mut s = pair("Ctrl+Alt+T", "Ctrl+Alt+D");
+        s.check = "Ctrl+Alt+Comma".into();
+        let binds = [
+            bind(12, "t", 0, "Terminal"),
+            bind(64, "D", 0, ""),
+            bind(12, "D", 0, "Dicionário: procurar a seleção"),
+            bind(12, "", 59, ""),
+        ];
+        let r = conflicts(&s, &binds);
+        assert_eq!(r.errors.len(), 2);
+        assert_eq!(r.errors[0].field, Action::Translate);
+        assert!(r.errors[0].message.contains("Terminal"));
+        assert_eq!(r.errors[1].field, Action::Check);
     }
 }

@@ -6,12 +6,9 @@ selecionado. Feito com Rust, Tauri 2 e Svelte 5 + TypeScript.
 
 > Só Arch Linux é suportado. A última versão que roda no Windows está no commit
 > [`d99633d`](https://github.com/user873ugf/dictionary/tree/d99633db47d88df3c162c296e9423310871250e3).
->
-> Ainda em adaptação para o Hyprland: os atalhos globais e a posição do popup
-> (etapa 3) e o corretor no PC inteiro (etapas 4 e 5).
 
 > Estado atual: **fase 6 (interface completa)**. O app fica na
-> bandeja, pode iniciar com o sistema e tem dois atalhos globais
+> bandeja, pode iniciar com o sistema e tem três atalhos globais
 > configuráveis. Ao apertar um deles, lê o texto selecionado em qualquer
 > programa e, se for uma palavra ou expressão curta, mostra o verbete num
 > popup perto do cursor ("went" abre "go", "fizeram" abre "fazer"). No
@@ -32,7 +29,11 @@ selecionado. Feito com Rust, Tauri 2 e Svelte 5 + TypeScript.
 - `Ctrl+Alt+T`: traduzir o texto selecionado. Palavras e expressões curtas abrem o verbete
   bilíngue; frases vão para o tradutor, que detecta se o texto está em inglês ou em português
   (o botão ⇄ traduz no sentido contrário). `Ctrl+Alt+D`: abrir no dicionário.
-  Os dois podem ser trocados em **Configurações**, que avisa sobre conflitos.
+  Os três podem ser trocados em **Configurações**, que avisa quando outro atalho do Hyprland já usa
+  as mesmas teclas. O app registra os atalhos no Hyprland que está rodando, sem mexer no seu
+  `hyprland.lua`, e registra de novo quando a configuração é recarregada.
+- Para usar um atalho seu, os mesmos três comandos existem no terminal: `dicionario --traduzir`,
+  `dicionario --dicionario` e `dicionario --corrigir` agem sobre o texto selecionado.
 - O popup tem duas abas: **Tradução** (verbete bilíngue ou tradutor) e **Dicionário** (definições;
   numa frase, as palavras dela para consultar uma a uma). O atalho de tradução abre na primeira e o
   do dicionário na segunda. Dá para digitar outra consulta na caixa do topo.
@@ -49,7 +50,8 @@ selecionado. Feito com Rust, Tauri 2 e Svelte 5 + TypeScript.
   subjuntivo, imperativo e infinitivo pessoal; inglês: tempos simples e compostos com os
   auxiliares). No inglês, os sinônimos vêm também do Open English WordNet, agrupados por sentido.
 - A pronúncia gravada vem do Wikimedia Commons: na primeira vez o áudio é baixado (precisa de
-  internet) e fica no cache do app (`~/.cache/io.github.user873ugf.dicionario/audio`); depois toca offline. Sem gravação, o app usa a voz do sistema.
+  internet) e fica no cache do app (`~/.cache/io.github.user873ugf.dicionario/audio`); depois toca offline. Sem gravação, o app
+  usa a voz do sistema (`speech-dispatcher` com o `espeak-ng`).
 - O histórico fica em `history.sqlite` na pasta de dados do app e guarda as buscas no dicionário, as
   traduções e os erros apontados pelo corretor (o `history.json` antigo é importado na primeira vez).
   Em **Histórico** dá para filtrar por tipo, e a subpágina **Estatísticas** mostra as palavras mais
@@ -70,6 +72,9 @@ selecionado. Feito com Rust, Tauri 2 e Svelte 5 + TypeScript.
 - Fechar a janela só a esconde; o app continua na bandeja. Para sair, use o
   menu do ícone da bandeja.
 - O texto selecionado vem da seleção primária do Wayland, sem precisar copiar.
+- **Iniciar com o sistema** (em **Configurações**) cria o serviço `dicionario.service` no systemd do
+  seu usuário. Ele espera o Hyprland abrir e deixa o app na bandeja. O ícone da bandeja aparece na
+  sua barra (Waybar, por exemplo), se ela tiver o módulo de bandeja.
 - As configurações ficam em `~/.config/io.github.user873ugf.dicionario/settings.json` e os
   dados (histórico, favoritos, dicionário pessoal, dicionários e modelos) em
   `~/.local/share/io.github.user873ugf.dicionario`.
@@ -91,10 +96,11 @@ crates/
   mcp-core/             # servidor MCP: protocolo, ferramentas e ponte stdio → app
   grammar-core/         # corretor: LanguageTool local, verificação frase por frase
   lang-detect/          # idioma de cada frase (Lingua, offline) para o corretor
-  focus-text/           # regras de leitura do campo em foco para o corretor no PC inteiro
+  focus-text/           # leitura do campo em foco pela acessibilidade (AT-SPI) e o que nunca é lido
+  hypr/                 # conversa com o Hyprland: janelas, monitores, atalhos, eventos e plugins
+plugin-hyprland/        # plugin em C++ que desenha as marcas dentro das janelas
 builder/                # CLI que gera os pacotes .sqlite (fase 2)
 data/                   # dumps e pacotes gerados (fora do Git)
-prova-linux/            # prova de conceito no Hyprland: leitor AT-SPI e plugin (veja o README dela)
 docs/                   # decisões e arquitetura
 .github/workflows/      # CI
 ```
@@ -102,8 +108,12 @@ docs/                   # decisões e arquitetura
 ## Preparação (Arch Linux, uma vez)
 
 ```sh
-sudo pacman -Syu --needed base-devel git cmake rust nodejs npm python webkit2gtk-4.1 libayatana-appindicator librsvg xdotool
+sudo pacman -Syu --needed base-devel git cmake rust nodejs npm python webkit2gtk-4.1 libayatana-appindicator librsvg \
+  hyprland gtk-layer-shell gst-plugins-base gst-plugins-good speech-dispatcher espeak-ng
 ```
+
+O `base-devel` e o `hyprland` também são usados com o app pronto: é com eles que o app compila o
+plugin das marcas para a sua versão do Hyprland.
 
 O CMake compila o CTranslate2 do tradutor; a primeira compilação leva alguns minutos a mais. O
 Python só é usado uma vez, para converter os modelos de tradução.
@@ -323,23 +333,45 @@ Com o corretor aberto, o app usa de 500 MB a 1 GB de memória a mais (o Java fic
 A primeira verificação de cada idioma carrega as regras; o app faz isso ao abrir o corretor.
 O Java fecha junto com o app.
 
-### Corretor no PC inteiro (em reconstrução)
+### Corretor no PC inteiro
 
-A versão do Windows (UI Automation, OCR e uma janela transparente por cima dos programas) saiu do
-código. No Linux, o texto virá da acessibilidade (AT-SPI) e as marcas serão desenhadas por um plugin
-do Hyprland. Até lá, a opção existe em **Configurações › Corretor no PC inteiro**, mas o painel da
-aba Corrigir avisa que o app ainda não lê os outros programas.
+Escreva em qualquer programa e pare por meio segundo: os erros aparecem marcados na própria janela,
+com uma cor por tipo, e um selo no canto do campo conta quantos são. Se o texto chega até o selo, ele
+passa para cima do campo. Clicar numa palavra marcada (ou no selo) abre um balão com a explicação; clicar numa correção a copia. O app não altera o texto dos
+outros programas.
 
-O que já está no código e continua valendo:
+Para ligar: na aba **Corrigir**, clique em **Baixar e ligar no PC inteiro**. Se o corretor já foi
+baixado, clique em **Ligar** no painel "Corretor no PC inteiro" (ou use
+**Configurações › Corretor no PC inteiro**). Na primeira vez, o app compila o plugin que
+desenha as marcas, o que leva cerca de um minuto; depois disso, só quando o Hyprland muda de versão. O painel mostra em qual programa o corretor está e, se um campo não for lido, por quê.
 
-- **Segurança:** não é um registro de teclas. Campos de senha, campos cujo nome indica cartão, CVV,
-  código, PIN, token ou CPF, os apps da lista de excluídos e as janelas do próprio Dicionário nunca
-  são lidos. O texto fica só na memória durante a verificação; o histórico recebe só o erro.
+**Brave, Discord, Obsidian e outros feitos em Chromium** só informam o texto quando são abertos com
+`--force-renderer-accessibility`. Feche o programa por completo e abra assim:
+
+```sh
+brave --force-renderer-accessibility
+```
+
+Para não ter que lembrar, copie o arquivo `.desktop` do programa de `/usr/share/applications` para
+`~/.local/share/applications` e acrescente a opção na linha `Exec=`.
+
+- **Segurança:** não é um registro de teclas: o texto vem da acessibilidade, não do teclado. Campos
+  de senha, campos cujo nome indica cartão, CVV, código, PIN, token ou CPF, os apps da lista de
+  excluídos (o Bitwarden e outros gerenciadores de senha, terminais) e as janelas do próprio
+  Dicionário nunca são lidos. O texto fica só na memória; o histórico recebe só o erro.
 - **Verificação:** cada frase é corrigida no seu idioma, no modo estrito, quando o texto para de
-  mudar por 0,5 s. A palavra que você ainda está digitando não é gravada.
-- **Aparência das marcas:** cor, linha, espessura, opacidade e fundo por tipo de erro. A caixa de
-  texto da aba Corrigir já usa essa aparência.
-- **Pausar corretor global**, no menu da bandeja, para tudo na hora.
+  mudar por 0,5 s. A palavra que você ainda está digitando não é marcada nem gravada.
+- **Aparência das marcas:** cor, linha, espessura, opacidade e fundo por tipo de erro, em
+  **Configurações**.
+- **Aparência do selo:** cor, fundo, formato, tamanho, opacidade, conteúdo (número e palavra, só o
+  número ou só a bolinha) e lugar, também em **Configurações**. Dá para escondê-lo.
+- **Pausar corretor global**, no menu da bandeja, para tudo na hora e apaga as marcas.
+- **Limites:** em tela cheia de verdade o Hyprland não desenha as marcas (janela maximizada não tem
+  esse limite). A barra de endereço do Brave informa o texto, mas não a posição das palavras. O app
+  a calcula com a fonte da interface do sistema; se o texto passa do tamanho da barra, só o selo
+  aparece. Endereços de páginas não são corrigidos.
+- **Se o Hyprland fechar logo depois de carregar o plugin**, o app não tenta de novo sozinho: o
+  painel mostra o aviso e o botão **Tentar de novo**.
 
 ## Claude e outros assistentes (MCP)
 
