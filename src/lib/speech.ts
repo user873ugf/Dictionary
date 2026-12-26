@@ -1,5 +1,6 @@
 // Pronúncia: áudio gravado do Wikimedia Commons (baixado uma vez e guardado
 // no cache pelo Rust) e, sem ele, a voz do sistema.
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { pronunciationAudio, type Language, type LookupResult } from "./api";
 
 export interface Spoken {
@@ -66,31 +67,18 @@ export function pickPronunciation(text: string, results: LookupResult[]): Spoken
   return found ? { text: word, language: found.language, ipa: null, audioUrl: null } : null;
 }
 
-const VOICE_LANG: Record<Language, string> = { en: "en-US", pt: "pt-BR" };
-
+/** A voz do sistema fala pelo Rust, então só existe dentro do app. */
 export function canUseVoice(): boolean {
-  return typeof window !== "undefined" && "speechSynthesis" in window;
+  return isTauri();
 }
 
 /** Fala com a voz do sistema. Rejeita se não houver voz. */
-export function speakWithVoice(text: string, language: Language): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (!canUseVoice()) {
-      reject(new Error("Este sistema não tem voz para leitura."));
-      return;
-    }
-    const synth = window.speechSynthesis;
-    synth.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = VOICE_LANG[language];
-    const voice = synth
-      .getVoices()
-      .find((v) => v.lang.replace("_", "-").toLowerCase().startsWith(VOICE_LANG[language].toLowerCase()));
-    if (voice) u.voice = voice;
-    u.onend = () => resolve();
-    u.onerror = (e) => reject(new Error(e.error));
-    synth.speak(u);
-  });
+export async function speakWithVoice(text: string, language: Language): Promise<void> {
+  try {
+    await invoke("speak_text", { text, language });
+  } catch (e) {
+    throw new Error(String(e));
+  }
 }
 
 let current: HTMLAudioElement | null = null;

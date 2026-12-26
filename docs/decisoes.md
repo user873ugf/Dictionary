@@ -64,3 +64,42 @@ Observações:
 - Verifica depois de 0,5 s parado (antes 1,5 s; o valor antigo salvo é trocado).
 - O padrão das marcas é linha reta com fundo leve, para não confundir com a onda vermelha dos outros
   corretores. Cada tipo de erro tem aparência própria, salva nas configurações.
+- O texto vem do AT-SPI, por eventos: nada é lido enquanto nada muda. O corretor desligado solta a
+  conexão, e os programas deixam de montar a árvore de acessibilidade para ele.
+- O que se aprendeu medindo:
+  - **Chromium** (Brave, Discord, Obsidian): sem `--force-renderer-accessibility` não informa o
+    texto. As posições só estão certas em coordenadas de "tela", e a janela informada tem 10 px
+    invisíveis de cada lado. Num texto com links, ele lista como filhos pedaços que já estão no
+    parágrafo; o leitor segue só os filhos indicados por `Hypertext`, na ordem de leitura.
+  - **GTK 4:** só responde em coordenadas de "janela", e o retângulo de um trecho vem com a largura
+    do primeiro caractere; o leitor completa com o último.
+
+## Marcas dentro das janelas (plugin do Hyprland)
+
+- As marcas são desenhadas por um plugin do Hyprland como parte da janela, e não por uma janela
+  transparente por cima. Por isso andam com ela sem atraso, inclusive nas animações.
+- O plugin só desenha, avisa os cliques e a rolagem. Ele não recebe texto: só retângulos, cores e a
+  quantidade de erros. Quem lê e decide é o app.
+- Um plugin só vale para a versão exata do Hyprland, então o app leva o código dele e o compila na
+  máquina do usuário, uma vez por versão.
+- Um plugin com defeito derruba a sessão. Antes de carregar, o app grava um aviso em disco e o apaga
+  quando o plugin responde. Se o aviso ainda estiver lá na próxima vez, o plugin não é carregado
+  sozinho.
+- Ao rolar ou mudar o tamanho da janela, as marcas somem e voltam quando o texto para no lugar, para
+  nunca apontarem a palavra errada.
+- O selo fica dentro do campo, à direita. Ao lado do campo ele cobria os botões das caixas de mensagem
+  (o de enviar do Claude, por exemplo). Se o texto chega até ali, ele vai para cima do campo.
+- O Chromium não informa a posição das palavras na barra de endereço, só a do campo. O app mede o
+  texto com a mesma fonte (a da interface do sistema, em 14 px, tamanho fixo no Chromium). Só vale
+  para essa barra, reconhecida pela classe `OmniboxViewViews`.
+
+## Atalhos, popup e início automático no Hyprland
+
+- Atalhos: `hl.bind` pelo socket do Hyprland. Nada é escrito na configuração do usuário; como a
+  recarga apaga os atalhos, o app os registra de novo a cada `configreloaded`.
+- Popup e balão usam `gtk-layer-shell`. É o que permite escolher a posição na tela no Wayland, e o
+  balão abrir sem tirar o foco do programa. O clique fora chega por um `bind` temporário do botão
+  do mouse, que não consome o clique.
+- Início automático: serviço do systemd do usuário, porque o Hyprland não abre os programas da pasta
+  `autostart`.
+- O texto selecionado vem da seleção primária. Nenhuma tecla é simulada.

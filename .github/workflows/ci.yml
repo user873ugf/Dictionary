@@ -22,7 +22,7 @@ jobs:
     container: archlinux:base-devel
     steps:
       - name: Pacotes do Arch
-        run: pacman -Syu --noconfirm --needed git cmake rust nodejs npm webkit2gtk-4.1 libayatana-appindicator librsvg xdotool
+        run: pacman -Syu --noconfirm --needed git cmake rust nodejs npm webkit2gtk-4.1 libayatana-appindicator librsvg gtk-layer-shell
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
       - run: npm ci
@@ -30,21 +30,15 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: npm run check
 
-  prova-linux:
-    name: Leitor da prova de conceito no Arch
+  plugin:
+    name: Plugin do Hyprland no Arch
     runs-on: ubuntu-24.04
     container: archlinux:base-devel
-    defaults:
-      run:
-        working-directory: prova-linux/leitor
     steps:
       - name: Pacotes do Arch
-        working-directory: /
-        run: pacman -Syu --noconfirm --needed git rust
+        run: pacman -Syu --noconfirm --needed git hyprland
       - uses: actions/checkout@v7
-      - run: cargo fmt --check
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
+      - run: make -C plugin-hyprland
 
   test-build:
     name: Testes e build no Arch
@@ -52,7 +46,7 @@ jobs:
     container: archlinux:base-devel
     steps:
       - name: Pacotes do Arch
-        run: pacman -Syu --noconfirm --needed git cmake rust nodejs npm webkit2gtk-4.1 libayatana-appindicator librsvg xdotool
+        run: pacman -Syu --noconfirm --needed git cmake rust nodejs npm webkit2gtk-4.1 libayatana-appindicator librsvg gtk-layer-shell
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
       - run: npm ci

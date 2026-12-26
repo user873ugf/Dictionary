@@ -11,10 +11,13 @@
     type SettingsView,
   } from "../api";
   import { parseAppList } from "../monitor";
+  import BadgeStyleEditor from "./BadgeStyleEditor.svelte";
+  import CorrectorMissing from "./CorrectorMissing.svelte";
   import McpConnect from "./McpConnect.svelte";
   import ShortcutInput from "./ShortcutInput.svelte";
   import UnderlineStyleEditor from "./UnderlineStyleEditor.svelte";
-  import { defaultStyles } from "../underline";
+  import { defaultBadge } from "../badge";
+  import { defaultStyles, styleFor } from "../underline";
 
   let view = $state<SettingsView | null>(null);
   let draft = $state<Settings | null>(null);
@@ -76,6 +79,7 @@
         draft = structuredClone(v.settings);
         // Configuração antiga, sem a aparência das marcas.
         draft.monitor.underline = { ...defaultStyles(), ...(draft.monitor.underline ?? {}) };
+        draft.monitor.badge = { ...defaultBadge(), ...(draft.monitor.badge ?? {}) };
         // Mostra logo os problemas do registro feito ao abrir o app.
         check = v.status;
       })
@@ -259,18 +263,22 @@
 
   <section class="card">
     <h2>Corretor no PC inteiro</h2>
-    <p class="help">Ainda não lê os programas do Linux: a leitura e as marcas estão sendo refeitas.</p>
     <label class="toggle">
       <input type="checkbox" bind:checked={draft.monitor.enabled} onchange={() => (saved = null)} />
       Acompanhar o que eu escrevo em qualquer app e apontar os erros
     </label>
+    {#if draft.monitor.enabled}<CorrectorMissing />{/if}
+    <p class="help">
+      O Brave, o Discord, o Obsidian e outros feitos em Chromium precisam ser abertos com a opção
+      <code>--force-renderer-accessibility</code>.
+    </p>
     <p class="help after">
       O app lê só o campo em que você está digitando (pela acessibilidade do sistema), quando você
       para de digitar, e corrige cada frase no idioma dela. Não é um registro de teclas: o texto fica
-      só na memória durante a verificação e é descartado; nada vai para o disco nem sai do
-      computador. Campos de senha e de cartão ou código nunca são lidos. Dá para pausar pelo ícone
-      da bandeja. Os erros ficam sublinhados no próprio app; clique numa palavra sublinhada para ver
-      a explicação e a correção. O histórico guarda só o erro (palavra, tipo, regra e correção), sem
+      só na memória, enquanto o campo está em uso, e é descartado; nada vai para o disco nem sai do
+      computador. Campos de senha e de cartão ou código e os terminais nunca são lidos. Dá para
+      pausar pelo ícone da bandeja. Os erros ficam marcados no próprio app; clique numa palavra
+      marcada ou no selo para ver a explicação e a correção. O histórico guarda só o erro (palavra, tipo, regra e correção), sem
       a frase nem o app.
     </p>
     <label class="block">
@@ -292,6 +300,16 @@
       marcas deste app da onda vermelha dos outros corretores. Desmarque um tipo para não mostrá-lo.
     </p>
     <UnderlineStyleEditor bind:styles={draft.monitor.underline} onchange={() => (saved = null)} />
+    <h3 class="sub">Selo com o número de erros</h3>
+    <p class="help">
+      É um botão: um clique nele abre as correções. No lugar automático, ele fica no canto da caixa de
+      texto e sai da frente quando o texto chega até ele.
+    </p>
+    <BadgeStyleEditor
+      bind:badge={draft.monitor.badge}
+      errorColor={styleFor(draft.monitor.underline, "spelling").color}
+      onchange={() => (saved = null)}
+    />
   </section>
 
   <section class="card">

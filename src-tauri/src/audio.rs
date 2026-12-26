@@ -3,12 +3,14 @@
 //! Os pacotes guardam a URL do áudio no Wikimedia Commons. Na primeira vez
 //! que uma pronúncia é tocada, o arquivo é baixado e guardado na pasta de
 //! cache do app (`~/.cache/io.github.user873ugf.dicionario/audio`); daí em
-//! diante toca sem internet. Sem áudio (ou sem internet na primeira vez), a
-//! interface usa a voz do sistema.
+//! diante toca sem internet. Sem áudio (ou sem internet na primeira vez), quem
+//! fala é a voz do sistema, pelo Speech Dispatcher (`spd-say`): o WebKitGTK não
+//! traz voz própria.
 
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Duration;
 
 use tauri::ipc::Response;
@@ -98,6 +100,37 @@ pub async fn pronunciation_audio(app: AppHandle, url: String) -> Result<Response
         .await
         .map_err(|e| e.to_string())??;
     Ok(Response::new(bytes))
+}
+
+/// Maior texto lido em voz alta (uma palavra ou uma frase).
+const MAX_SPOKEN: usize = 500;
+
+fn say(text: &str, language: &str) -> Result<(), String> {
+    let text: String = text.chars().take(MAX_SPOKEN).collect();
+    let output = Command::new("spd-say")
+        .args(["--wait", "--language", language, "--", &text])
+        .output()
+        .map_err(|_| {
+            "Para ouvir a voz do sistema, instale: sudo pacman -S speech-dispatcher espeak-ng"
+                .to_string()
+        })?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err("A voz do sistema não respondeu (Speech Dispatcher).".into())
+    }
+}
+
+/// Fala com a voz do sistema. Volta quando termina.
+#[tauri::command]
+pub async fn speak_text(text: String, language: String) -> Result<(), String> {
+    let language = match language.as_str() {
+        "en" => "en-US",
+        _ => "pt-BR",
+    };
+    tauri::async_runtime::spawn_blocking(move || say(&text, language))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

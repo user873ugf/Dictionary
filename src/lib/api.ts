@@ -1,6 +1,7 @@
 // Chamadas ao núcleo Rust. Mantém os tipos espelhados de `src-tauri/src/*.rs`.
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { UnderlineStyles } from "./underline";
+import type { BadgeStyle } from "./badge";
 
 export type QueryKind = "empty" | "lookup" | "sentence";
 export type Action = "translate" | "dictionary" | "check";
@@ -37,6 +38,8 @@ export interface MonitorSettings {
   idle_ms: number;
   /** Aparência das marcas de cada tipo de erro. */
   underline: UnderlineStyles;
+  /** Aparência do selo "N erros". */
+  badge: BadgeStyle;
 }
 
 export interface Settings {

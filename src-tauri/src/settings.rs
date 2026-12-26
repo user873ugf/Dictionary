@@ -148,11 +148,18 @@ impl MarkStyle {
         self.thickness = self.thickness.clamp(1, 6);
         self.line_opacity = self.line_opacity.min(100);
         self.background_opacity = self.background_opacity.min(100);
-        let hex = self.color.trim_start_matches('#');
-        if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-            self.color = "#e53935".into();
-        }
+        self.color = valid_color(self.color);
         self
+    }
+}
+
+/// Cor de um arquivo editado à mão: a que não for `#rrggbb` vira a padrão.
+fn valid_color(color: String) -> String {
+    let hex = color.trim_start_matches('#');
+    if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        color
+    } else {
+        "#e53935".into()
     }
 }
 
@@ -226,6 +233,95 @@ impl UnderlineStyles {
     }
 }
 
+/// Fundo do selo "N erros".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BadgeFill {
+    /// Claro, com um tom da cor.
+    Tinted,
+    /// A própria cor.
+    Solid,
+    /// Escuro.
+    Dark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BadgeShape {
+    Pill,
+    Rounded,
+    Square,
+}
+
+/// O que aparece dentro do selo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BadgeContent {
+    /// "3 erros".
+    Full,
+    Number,
+    /// Só a bolinha.
+    Dot,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BadgePosition {
+    /// Dentro do campo, no canto direito; se o texto chega lá, acima dele.
+    Auto,
+    Inside,
+    Above,
+    Below,
+    Beside,
+}
+
+/// Aparência do selo "N erros" do corretor no PC inteiro.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BadgeStyle {
+    pub visible: bool,
+    /// Usar a cor do tipo do primeiro erro, em vez de `color`.
+    pub auto_color: bool,
+    /// Cor em `#rrggbb`.
+    pub color: String,
+    pub fill: BadgeFill,
+    pub border: bool,
+    /// Opacidade do selo todo, de 20 a 100.
+    pub opacity: u8,
+    /// Altura em pixels (18 a 40).
+    pub size: u8,
+    pub shape: BadgeShape,
+    pub content: BadgeContent,
+    pub position: BadgePosition,
+}
+
+impl Default for BadgeStyle {
+    fn default() -> Self {
+        BadgeStyle {
+            visible: true,
+            auto_color: true,
+            color: "#e53935".into(),
+            fill: BadgeFill::Tinted,
+            border: true,
+            opacity: 100,
+            size: 28,
+            shape: BadgeShape::Pill,
+            content: BadgeContent::Full,
+            position: BadgePosition::Auto,
+        }
+    }
+}
+
+impl BadgeStyle {
+    /// Valores fora da faixa voltam para dentro (arquivo editado à mão).
+    pub fn clamped(mut self) -> BadgeStyle {
+        self.opacity = self.opacity.clamp(20, 100);
+        self.size = self.size.clamp(18, 40);
+        self.color = valid_color(self.color);
+        self
+    }
+}
+
 /// Corretor no PC inteiro (fase 8B): lê o campo em que o usuário está
 /// digitando, em qualquer app, e verifica o texto quando ele para de digitar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -239,6 +335,8 @@ pub struct MonitorSettings {
     pub idle_ms: u64,
     /// Aparência das marcas na tela, por tipo de erro.
     pub underline: UnderlineStyles,
+    /// Aparência do selo "N erros".
+    pub badge: BadgeStyle,
 }
 
 /// Pausa curta antes de verificar (tempo real: marca enquanto o usuário
@@ -257,6 +355,7 @@ impl Default for MonitorSettings {
                 .collect(),
             idle_ms: REALTIME_IDLE_MS,
             underline: UnderlineStyles::default(),
+            badge: BadgeStyle::default(),
         }
     }
 }
@@ -425,6 +524,23 @@ mod tests {
         assert_eq!(sp.background_opacity, 100);
         assert!(sp.visible);
         assert_eq!(m.underline.grammar, UnderlineStyles::default().grammar);
+    }
+
+    #[test]
+    fn badge_style_defaults_and_clamps() {
+        // Arquivos antigos, sem o selo, ficam com o padrão.
+        let old: MonitorSettings = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
+        assert_eq!(old.badge, BadgeStyle::default());
+        let m: MonitorSettings = serde_json::from_str(
+            r#"{"badge":{"color":"azul","size":200,"opacity":0,"position":"above","content":"dot"}}"#,
+        )
+        .unwrap();
+        let badge = m.badge.clamped();
+        assert_eq!(badge.color, "#e53935");
+        assert_eq!((badge.size, badge.opacity), (40, 20));
+        assert_eq!(badge.position, BadgePosition::Above);
+        assert_eq!(badge.content, BadgeContent::Dot);
+        assert!(badge.visible && badge.auto_color);
     }
 
     #[test]

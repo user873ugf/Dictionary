@@ -4,16 +4,23 @@
 //! bandeja; o popup (`popup`) abre perto do cursor quando um atalho dispara.
 //! Fechar qualquer janela só a esconde; o app sai pelo menu da bandeja.
 
+mod address_bar;
 mod audio;
+mod autostart;
+mod balloon;
 mod capture;
+mod desktop;
 mod dictionary;
 mod documents;
 mod flashcards;
 mod grammar;
+mod layer;
 mod library;
+mod marks;
 mod mcp;
 mod mcp_flashcards;
 mod monitor;
+mod plugin;
 mod popup;
 mod settings;
 mod shortcuts;
@@ -26,11 +33,9 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use settings::Settings;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, WindowEvent};
-use tauri_plugin_autostart::ManagerExt as _;
-use tauri_plugin_global_shortcut::ShortcutState as KeyState;
 
 use capture::{CaptureResult, CaptureState};
-use shortcuts::{Report, ShortcutState};
+use shortcuts::{Action, Report, ShortcutState};
 
 /// Argumento passado pelo início automático: abre só na bandeja.
 pub const AUTOSTART_ARG: &str = "--autostart";
@@ -85,18 +90,17 @@ fn current_settings<R: Runtime>(app: &AppHandle<R>) -> Settings {
     app.state::<SettingsState>().current.lock().unwrap().clone()
 }
 
-/// Liga ou desliga o início automático. Devolve a mensagem de erro, se houver.
-fn apply_autostart<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Result<(), String> {
-    let launcher = app.autolaunch();
-    if launcher.is_enabled().unwrap_or(!enabled) == enabled {
-        return Ok(());
-    }
-    if enabled {
-        launcher.enable()
-    } else {
-        launcher.disable()
-    }
-    .map_err(|e| e.to_string())
+/// O que a linha de comando pede (`dicionario --traduzir`): dá para pôr o
+/// comando num atalho do próprio Hyprland.
+fn action_in(args: &[String]) -> Option<Action> {
+    args.iter()
+        .find_map(|a| Action::from_id(a.strip_prefix("--")?))
+}
+
+/// Aberto pelo sistema ou pela ponte MCP: fica só na bandeja.
+fn stays_in_tray(args: &[String]) -> bool {
+    args.iter()
+        .any(|a| a == AUTOSTART_ARG || a == mcp_core::WAKE_ARG)
 }
 
 #[tauri::command]
@@ -126,7 +130,7 @@ fn get_settings(app: AppHandle) -> SettingsView {
         settings: current_settings(&app),
         defaults: Settings::default(),
         status: shortcuts::status(&app),
-        autostart_enabled: app.autolaunch().is_enabled().ok(),
+        autostart_enabled: Some(autostart::is_enabled()),
     }
 }
 
@@ -150,7 +154,11 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<Report, Report> {
         shortcuts::apply(&app, &settings.shortcuts)?;
     }
     let mcp_changed = settings.mcp != old.mcp;
-    if let Err(e) = apply_autostart(&app, settings.autostart) {
+    // Só quando a opção muda, para um teste em modo dev não trocar o programa
+    // que abre com o sistema.
+    if settings.autostart != autostart::is_enabled()
+        && let Err(e) = autostart::set(settings.autostart)
+    {
         report.warnings.push(shortcuts::Issue {
             field: shortcuts::Action::Translate,
             message: format!("Não foi possível mudar o início automático: {e}"),
@@ -163,6 +171,7 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<Report, Report> {
         });
     }
     *state.current.lock().unwrap() = settings;
+    monitor::wake(&app);
     if mcp_changed && let Err(e) = mcp::apply(&app) {
         report.warnings.push(shortcuts::Issue {
             field: shortcuts::Action::Translate,
@@ -217,37 +226,29 @@ pub fn run() {
         mcp::run_proxy();
         return;
     }
+    if std::env::args().any(|a| a == AUTOSTART_ARG) {
+        autostart::wait_for_session();
+    }
     tauri::Builder::default()
         // Precisa ser o primeiro plugin: uma segunda cópia do app só traz a
         // janela da primeira para a frente.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            // A ponte MCP abre o app só para garantir que ele está na bandeja.
-            if !args.iter().any(|a| a == mcp_core::WAKE_ARG) {
+            if let Some(action) = action_in(&args) {
+                capture::trigger(app, action);
+            } else if !stays_in_tray(&args) {
                 show_main(app, Page::Home);
             }
         }))
-        .plugin(
-            tauri_plugin_autostart::Builder::new()
-                .arg(AUTOSTART_ARG)
-                .build(),
-        )
-        .plugin(
-            tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, shortcut, event| {
-                    if event.state == KeyState::Pressed
-                        && let Some(action) = shortcuts::action_for(app, shortcut)
-                    {
-                        capture::trigger(app, action);
-                    }
-                })
-                .build(),
-        )
+        .manage(desktop::Desktop::default())
         .manage(ShortcutState::default())
         .manage(CaptureState::default())
         .manage(dictionary::SharedDict::default())
         .manage(translator::SharedTranslator::default())
         .manage(grammar::SharedGrammar::default())
         .manage(monitor::MonitorState::default())
+        .manage(plugin::PluginState::default())
+        .manage(popup::PopupState::default())
+        .manage(balloon::BalloonState::default())
         .setup(|app| {
             let handle = app.handle();
             let path = app.path().app_config_dir()?.join(settings::FILE_NAME);
@@ -264,6 +265,8 @@ pub fn run() {
             library::start_backfill(handle);
             grammar::init(handle, loaded.grammar.start_with_app);
             tray::create(handle)?;
+            popup::init(handle);
+            desktop::start(handle);
             monitor::start(handle);
             app.manage(mcp::McpState::new(handle));
             let _ = mcp::apply(handle);
@@ -273,29 +276,26 @@ pub fn run() {
             // início automático em builds de release (ou quando o usuário
             // muda a opção nas configurações).
             if !cfg!(debug_assertions)
-                && let Err(e) = apply_autostart(handle, loaded.autostart)
+                && let Err(e) = autostart::set(loaded.autostart)
             {
                 eprintln!("início automático: {e}");
             }
 
-            let from_autostart =
-                std::env::args().any(|a| a == AUTOSTART_ARG || a == mcp_core::WAKE_ARG);
-            if !shortcuts_ok {
+            let args: Vec<String> = std::env::args().collect();
+            if let Some(action) = action_in(&args) {
+                capture::trigger(handle, action);
+            } else if !shortcuts_ok {
                 show_main(handle, Page::Settings);
-            } else if !from_autostart {
+            } else if !stays_in_tray(&args) {
                 show_main(handle, Page::Home);
             }
             Ok(())
         })
-        .on_window_event(|window, event| match event {
-            WindowEvent::CloseRequested { api, .. } => {
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
             }
-            WindowEvent::Focused(false) if window.label() == popup::LABEL => {
-                let _ = window.hide();
-            }
-            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             get_app_info,
@@ -333,6 +333,7 @@ pub fn run() {
             flashcards::flashcards_preview,
             flashcards::flashcards_save_csv,
             audio::pronunciation_audio,
+            audio::speak_text,
             grammar::grammar_check,
             grammar::grammar_status,
             grammar::grammar_start,
@@ -343,7 +344,13 @@ pub fn run() {
             grammar::grammar_set_word,
             grammar::grammar_set_rule,
             monitor::monitor_status,
+            monitor::monitor_set_enabled,
             monitor::monitor_set_paused,
+            monitor::monitor_recheck,
+            plugin::marks_retry,
+            balloon::balloon_issue,
+            balloon::balloon_fit,
+            balloon::balloon_hide,
             mcp::mcp_status,
             mcp::mcp_add_to_claude,
         ])
@@ -352,6 +359,8 @@ pub fn run() {
         .run(|app, event| {
             // Fecha o servidor do corretor (Java) junto com o app.
             if let RunEvent::Exit = event {
+                monitor::shutdown(app);
+                shortcuts::shutdown(app);
                 grammar::stop(app);
                 mcp::shutdown(app);
             }
