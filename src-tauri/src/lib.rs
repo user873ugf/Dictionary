@@ -26,6 +26,7 @@ mod settings;
 mod shortcuts;
 mod translator;
 mod tray;
+mod web_apps;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -268,6 +269,7 @@ pub fn run() {
             popup::init(handle);
             desktop::start(handle);
             monitor::start(handle);
+            web_apps::refresh(handle);
             app.manage(mcp::McpState::new(handle));
             let _ = mcp::apply(handle);
             let shortcuts_ok = shortcuts::apply_at_startup(handle, &loaded.shortcuts);
@@ -348,6 +350,8 @@ pub fn run() {
             monitor::monitor_set_paused,
             monitor::monitor_recheck,
             plugin::marks_retry,
+            web_apps::web_apps_status,
+            web_apps::web_apps_set,
             balloon::balloon_issue,
             balloon::balloon_fit,
             balloon::balloon_hide,

@@ -23,7 +23,8 @@ const MAX_DEPTH: usize = 200;
 /// clique num campo avisa o foco sem precisar procurar.
 const SEARCH_INTERVAL: Duration = Duration::from_secs(2);
 const MAX_SEARCHES: u32 = 4;
-/// Classe da barra de endereço no Chromium, no Brave e no Edge.
+/// Fim da classe da barra de endereço: `OmniboxViewViews` no Chromium,
+/// `BraveOmniboxViewViews` no Brave.
 const ADDRESS_BAR: &str = "OmniboxViewViews";
 /// Até esta altura (em pixels do programa) o campo é baixo, de poucas linhas.
 const LOW_FIELD: i32 = 160;
@@ -279,7 +280,7 @@ impl Reader {
         if attribute("text-input-type") == "password" {
             return skip(Skip::Password);
         }
-        let address_bar = attribute("class") == ADDRESS_BAR;
+        let address_bar = attribute("class").ends_with(ADDRESS_BAR);
         let (name, description) = (self.bus.name(&node), self.bus.description(&node));
         if is_sensitive_name(&[
             &name,

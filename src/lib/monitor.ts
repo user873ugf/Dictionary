@@ -135,3 +135,17 @@ export function countLanguages(
   for (const l of languages) counts.set(l, (counts.get(l) ?? 0) + 1);
   return counts;
 }
+
+/** Programas feitos em Chromium e a opção que os deixa informar o texto. */
+export interface WebApps {
+  enabled: boolean;
+  apps: string[];
+}
+
+export function webAppsStatus(): Promise<WebApps> {
+  return invoke<WebApps>("web_apps_status");
+}
+
+export function webAppsSet(enabled: boolean): Promise<WebApps> {
+  return invoke<WebApps>("web_apps_set", { enabled });
+}
