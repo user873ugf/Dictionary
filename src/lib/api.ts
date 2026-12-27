@@ -9,6 +9,7 @@ export type Page =
   | "home"
   | "translate"
   | "check"
+  | "xray"
   | "history"
   | "favorites"
   | "settings"

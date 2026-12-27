@@ -13,6 +13,7 @@ members = [
     "crates/lang-detect",
     "crates/focus-text",
     "crates/hypr",
+    "crates/syntax-core",
     "builder",
 ]
 
@@ -33,6 +34,7 @@ flashcards-core = { path = "crates/flashcards-core" }
 lang-detect = { path = "crates/lang-detect" }
 focus-text = { path = "crates/focus-text" }
 hypr = { path = "crates/hypr" }
+syntax-core = { path = "crates/syntax-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.44", features = ["bundled"] }
@@ -52,4 +54,11 @@ strip = true
 opt-level = 3
 
 [profile.dev.package.sentencepiece-sys]
+opt-level = 3
+
+# A rede da aba Raio-X, pelo mesmo motivo.
+[profile.dev.package.matrixmultiply]
+opt-level = 3
+
+[profile.dev.package.syntax-core]
 opt-level = 3

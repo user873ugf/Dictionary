@@ -14,6 +14,7 @@
   import HistoryPage from "./lib/pages/HistoryPage.svelte";
   import SearchPage from "./lib/pages/SearchPage.svelte";
   import TranslatePage from "./lib/pages/TranslatePage.svelte";
+  import XrayPage from "./lib/pages/XrayPage.svelte";
 
   let info = $state<AppInfo | null>(null);
   let error = $state<string | null>(null);
@@ -21,11 +22,13 @@
   let searchPage = $state<SearchPage | null>(null);
   let translatePage = $state<TranslatePage | null>(null);
   let checkPage = $state<CheckPage | null>(null);
+  let xrayPage = $state<XrayPage | null>(null);
 
   const PAGES: { page: Page; label: string; icon: string }[] = [
     { page: "home", label: "Buscar", icon: "⌕" },
     { page: "translate", label: "Traduzir", icon: "⇄" },
     { page: "check", label: "Corrigir", icon: "✓" },
+    { page: "xray", label: "Raio-X", icon: "◎" },
     { page: "history", label: "Histórico", icon: "↺" },
     { page: "favorites", label: "Favoritos", icon: "☆" },
     { page: "settings", label: "Configurações", icon: "⚙" },
@@ -79,10 +82,11 @@
     page = next;
     if (next === "home") queueMicrotask(() => searchPage?.focus());
     if (next === "translate") queueMicrotask(() => translatePage?.focus());
+    if (next === "xray") queueMicrotask(() => xrayPage?.focus());
   }
 
-  // Arquivo solto fora da aba Traduzir: abre a aba com ele (e impede o
-  // navegador de abrir o arquivo no lugar do app).
+  // Arquivo solto na aba Raio-X: abre nela. Em qualquer outra, abre a aba
+  // Traduzir com ele (e impede o navegador de abrir o arquivo no lugar do app).
   function ondragover(e: DragEvent) {
     if ([...(e.dataTransfer?.types ?? [])].includes("Files")) e.preventDefault();
   }
@@ -91,6 +95,10 @@
     const file = e.dataTransfer?.files[0];
     if (!file) return;
     e.preventDefault();
+    if (page === "xray") {
+      void xrayPage?.openFile(file);
+      return;
+    }
     page = "translate";
     translatePage?.openFile(file);
   }
@@ -159,6 +167,9 @@
           onword={open}
           shortcut={info ? formatShortcut(info.settings.shortcuts.check) : undefined}
         />
+      </div>
+      <div class="page" hidden={page !== "xray"}>
+        <XrayPage bind:this={xrayPage} onword={open} />
       </div>
       {#if page === "history"}
         <HistoryPage
