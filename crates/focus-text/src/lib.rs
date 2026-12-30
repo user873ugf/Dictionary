@@ -261,7 +261,7 @@ pub fn is_excluded(process: &str, excluded: &[String]) -> bool {
 
 /// Algum nome do programa está na lista de excluídos: o nome inteiro ou uma
 /// das partes dele ("com.bitwarden.desktop").
-fn is_excluded_owner(names: &[String], excluded: &[String]) -> bool {
+pub fn is_excluded_owner(names: &[String], excluded: &[String]) -> bool {
     names.iter().any(|name| {
         is_excluded(name, excluded) || name_parts(name).any(|part| is_excluded(part, excluded))
     })

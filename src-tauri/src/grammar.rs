@@ -471,8 +471,17 @@ pub fn check_blocking<R: Runtime>(
     let languages = settings.detect_languages();
     let server = ready_server(app)?;
     let begin = Instant::now();
+    let check = |text: String, code: String| {
+        let request = request(text, Some(code), &settings, &personal);
+        let result = server.check(&request)?;
+        Ok::<_, String>(grammar_core::add_unaccented(
+            result,
+            &request.text,
+            &request.disabled_rules,
+        ))
+    };
     let result = match explicit {
-        Some(code) => server.check(&request(text, Some(code), &settings, &personal))?,
+        Some(code) => check(text, code)?,
         None => {
             let detector = detector_for(&st, &languages);
             let options = lang_detect::Options {
@@ -484,14 +493,7 @@ pub fn check_blocking<R: Runtime>(
                 &detector,
                 &options,
                 |l| settings.variant(l),
-                |part, code| {
-                    server.check(&request(
-                        part.to_string(),
-                        Some(code.to_string()),
-                        &settings,
-                        &personal,
-                    ))
-                },
+                |part, code| check(part.to_string(), code.to_string()),
             )?
         }
     };

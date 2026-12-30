@@ -203,7 +203,8 @@ fn badge_rect(located: &Located, (w, h): (i32, i32), position: BadgePosition) ->
     if right <= left || bottom <= top {
         return None;
     }
-    let low = bottom - top < h * 2;
+    // Até a altura de uma caixa de mensagem com uma linha (56 px no Discord).
+    let low = bottom - top < h * 5 / 2;
     let end = right - w - BADGE_MARGIN;
     let middle = top + (bottom - top - h) / 2;
     let (above, below) = (top - h - BADGE_MARGIN, bottom + BADGE_MARGIN);
@@ -334,6 +335,11 @@ mod tests {
         assert_eq!(
             place(line, Some(r(100, 102, 200, 20))),
             Some(r(602, 98, 92, 28))
+        );
+        // A caixa do Discord tem 56 de altura: o selo fica na linha do texto.
+        assert_eq!(
+            place(r(100, 100, 600, 56), Some(r(110, 118, 200, 20))),
+            Some(r(602, 114, 92, 28))
         );
         // O texto chega até ali, ou não se sabe: acima.
         let above = Some(r(602, 66, 92, 28));

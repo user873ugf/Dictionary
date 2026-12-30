@@ -11,11 +11,13 @@ pub mod install;
 pub mod model;
 pub mod multi;
 pub mod server;
+pub mod unaccented;
 
 pub use install::{Install, InstallOptions, Progress, Step, find_install};
 pub use model::{Category, CheckResult, Issue, LanguageInfo};
 pub use multi::{LangSpan, check_by_sentence, without_foreign_words};
 pub use server::{CheckRequest, Server};
+pub use unaccented::add_unaccented;
 
 /// Chave de comparação do dicionário pessoal: sem espaços nas pontas e em
 /// minúsculas.
