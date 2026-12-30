@@ -46,6 +46,8 @@ selecionado. Feito com Rust, Tauri 2 e Svelte 5 + TypeScript.
   esquerda, como no DeepL). Textos longos são traduzidos em partes, com o progresso e um botão
   **Parar**; **Salvar .txt** grava a tradução na pasta Downloads. PDF digitalizado (só imagem) não
   tem texto para ler. Esta aba não tem atalho.
+- Aba **Raio-X**: cole, escreva ou abra um texto e veja a classe e a função sintática de cada palavra,
+  com a explicação ao clicar (veja [Raio-X](#raio-x)).
 - No verbete de um verbo, **Conjugação** abre as tabelas de todos os tempos (português: indicativo,
   subjuntivo, imperativo e infinitivo pessoal; inglês: tempos simples e compostos com os
   auxiliares). No inglês, os sinônimos vêm também do Open English WordNet, agrupados por sentido.
@@ -95,6 +97,7 @@ crates/
   flashcards-core/      # flashcards do histórico e CSV para o Anki
   mcp-core/             # servidor MCP: protocolo, ferramentas e ponte stdio → app
   grammar-core/         # corretor: LanguageTool local, verificação frase por frase
+  syntax-core/          # análise morfológica e sintática da aba Raio-X e os nomes da nossa gramática
   lang-detect/          # idioma de cada frase (Lingua, offline) para o corretor
   focus-text/           # leitura do campo em foco pela acessibilidade (AT-SPI) e o que nunca é lido
   hypr/                 # conversa com o Hyprland: janelas, monitores, atalhos, eventos e plugins
@@ -375,6 +378,42 @@ brave --force-renderer-accessibility
   aparece. Endereços de páginas não são corrigidos.
 - **Se o Hyprland fechar logo depois de carregar o plugin**, o app não tenta de novo sozinho: o
   painel mostra o aviso e o botão **Tentar de novo**.
+
+## Raio-X
+
+A aba **Raio-X** mostra o que cada palavra é e o que ela faz na frase, em português e em inglês, com
+as mesmas marcas do corretor. São duas camadas, uma de cada vez:
+
+- **Classes**: substantivo, artigo, adjetivo, numeral, pronome, verbo, advérbio, preposição,
+  conjunção, interjeição.
+- **Funções**: sujeito, verbo, objetos, predicativos, adjuntos, complemento nominal, agente da passiva,
+  aposto, vocativo. Com **Marcar o termo inteiro**, "O menino" aparece todo como sujeito; sem ela,
+  cada palavra mostra a função dela ("O" é adjunto adnominal).
+
+Clicar numa palavra abre a explicação: tipo da classe, gênero, número, tempo e modo, a função e a que
+palavra ela se liga, a transitividade do verbo, o sujeito oculto e o tipo da oração. Contrações como
+"da" mostram as duas partes. A linha tracejada avisa que o analisador não tem certeza ou que só o
+sentido decide. **Corrigir** troca a classe ou a função; a correção fica em `raio-x.json` na pasta de
+dados do app e volta quando a mesma frase aparece.
+
+Cada idioma é um pacote opcional que a própria aba baixa. São 1,1 GB de download, que o app reduz
+enquanto baixa: ficam cerca de 290 MB no disco, em `raio-x/` na pasta de dados. Se a conexão cair, o
+download continua de onde parou. Depois disso tudo roda offline, a cerca de 0,3 s por frase. Cada
+idioma usa uns 350 MB de memória e sai dela depois de 5 minutos sem uso.
+
+Os modelos são os do [COMBO-NLP](https://huggingface.co/clarin-pl) (CLARIN-PL), treinados nos corpora
+Porttinari (CC BY 4.0) e English Web Treebank (CC BY-SA 4.0). Nas primeiras 500 frases de teste de
+cada corpus, com as palavras já separadas, a classe saiu certa em 99,6% das palavras em português e
+98,6% em inglês; a ligação com a função, em 96,3% e 93,2%. Esses números são das etiquetas do modelo.
+A tradução delas para a gramática brasileira foi conferida só em frases escolhidas. O que o modelo não
+distingue (objeto indireto e adjunto adverbial, por exemplo) vem de listas de regência.
+
+Para testar pelo terminal, sem abrir o app:
+
+```sh
+echo "O menino comprou um livro." |
+  cargo run --release -p syntax-core --example analisar -- pt /tmp/raio-x
+```
 
 ## Claude e outros assistentes (MCP)
 

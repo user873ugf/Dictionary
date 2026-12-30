@@ -112,3 +112,20 @@ Observações:
 - Início automático: serviço do systemd do usuário, porque o Hyprland não abre os programas da pasta
   `autostart`.
 - O texto selecionado vem da seleção primária. Nenhuma tecla é simulada.
+
+## Aba Raio-X
+
+- Analisador: os modelos XLM-RoBERTa do COMBO-NLP. O UDPipe 1, bem menor (17 MB), errava a função em
+  uma de cada cinco palavras nos mesmos textos de teste, o que não serve para ensinar.
+- Sem Python nem outro programa: a rede roda em Rust puro (`crates/syntax-core`), com os pesos em
+  8 bits. A tabela de palavras, dois terços do modelo, é lida do disco conforme a palavra aparece.
+- O modelo original nunca é gravado: é convertido enquanto baixa. A revisão e o SHA-256 são fixos.
+- O modelo usa as etiquetas das Universal Dependencies. `school.rs` as traduz para a gramática
+  ensinada no Brasil, e `lexicon.rs` tem as listas de regência. Quando só o sentido decide, a palavra
+  leva um aviso de dúvida em vez de uma resposta seca.
+- Abaixo de 95% de confiança a palavra também leva o aviso: são 4% das palavras em português e 6% em
+  inglês, e cerca de metade delas estava mesmo errada nos testes.
+- Tempo, modo e pessoa dos verbos em português são conferidos com a conjugação do dicionário, porque o
+  modelo às vezes escolhe uma leitura que a forma não tem ("Dei" na 3ª pessoa).
+- As correções da pessoa valem só para a mesma frase; elas não ensinam o modelo.
+- Ficaram para depois: pontuação, sentido, exercícios e comparação entre idiomas.

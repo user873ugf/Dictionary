@@ -27,6 +27,7 @@ mod shortcuts;
 mod translator;
 mod tray;
 mod web_apps;
+mod xray;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -49,6 +50,8 @@ pub enum Page {
     Translate,
     /// Aba Corrigir (corretor de texto).
     Check,
+    /// Aba Raio-X (classe e função de cada palavra).
+    Xray,
     History,
     Favorites,
     Settings,
@@ -246,6 +249,7 @@ pub fn run() {
         .manage(dictionary::SharedDict::default())
         .manage(translator::SharedTranslator::default())
         .manage(grammar::SharedGrammar::default())
+        .manage(xray::SharedXray::default())
         .manage(monitor::MonitorState::default())
         .manage(plugin::PluginState::default())
         .manage(popup::PopupState::default())
@@ -265,6 +269,7 @@ pub fn run() {
             translator::start_loading(handle);
             library::start_backfill(handle);
             grammar::init(handle, loaded.grammar.start_with_app);
+            xray::init(handle);
             tray::create(handle)?;
             popup::init(handle);
             desktop::start(handle);
@@ -345,6 +350,13 @@ pub fn run() {
             grammar::grammar_personal,
             grammar::grammar_set_word,
             grammar::grammar_set_rule,
+            xray::xray_status,
+            xray::xray_install,
+            xray::xray_cancel_install,
+            xray::xray_uninstall,
+            xray::xray_split,
+            xray::xray_analyze,
+            xray::xray_correct,
             monitor::monitor_status,
             monitor::monitor_set_enabled,
             monitor::monitor_set_paused,

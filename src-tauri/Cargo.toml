@@ -27,6 +27,7 @@ dict-core.workspace = true
 translate-core.workspace = true
 grammar-core.workspace = true
 lang-detect.workspace = true
+syntax-core.workspace = true
 focus-text.workspace = true
 hypr.workspace = true
 selection.workspace = true
