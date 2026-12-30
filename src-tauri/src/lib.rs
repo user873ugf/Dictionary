@@ -14,6 +14,7 @@ mod dictionary;
 mod documents;
 mod flashcards;
 mod grammar;
+mod launcher;
 mod layer;
 mod library;
 mod marks;
@@ -274,6 +275,7 @@ pub fn run() {
             popup::init(handle);
             desktop::start(handle);
             monitor::start(handle);
+            launcher::install();
             web_apps::refresh(handle);
             app.manage(mcp::McpState::new(handle));
             let _ = mcp::apply(handle);

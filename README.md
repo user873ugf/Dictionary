@@ -77,6 +77,9 @@ selecionado. Feito com Rust, Tauri 2 e Svelte 5 + TypeScript.
 - **Iniciar com o sistema** (em **Configurações**) cria o serviço `dicionario.service` no systemd do
   seu usuário. Ele espera o Hyprland abrir e deixa o app na bandeja. O ícone da bandeja aparece na
   sua barra (Waybar, por exemplo), se ela tiver o módulo de bandeja.
+- **Menu de programas e barras de tarefas**: ao abrir, o app cria (ou atualiza) o atalho
+  `~/.local/share/applications/dicionario.desktop` e põe o ícone em `~/.local/share/icons/hicolor`.
+  É por eles que as barras acham o ícone da janela. No `npm run tauri dev` o atalho fica fora do menu.
 - As configurações ficam em `~/.config/io.github.user873ugf.dicionario/settings.json` e os
   dados (histórico, favoritos, dicionário pessoal, dicionários e modelos) em
   `~/.local/share/io.github.user873ugf.dicionario`.

@@ -131,7 +131,7 @@
 
 <div class="layout">
   <nav aria-label="Páginas">
-    <div class="brand">Dicionário</div>
+    <div class="brand"><span class="logo" aria-hidden="true"></span>Dicionário</div>
     {#each PAGES as p (p.page)}
       <button
         type="button"
@@ -208,9 +208,20 @@
     height: 100vh;
   }
   .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
     font-weight: 700;
     font-size: 1.15rem;
     padding: 0 0.6rem 0.9rem;
+  }
+  /* O desenho serve de máscara: sai na cor do texto, no tema claro e no escuro. */
+  .logo {
+    flex: none;
+    width: 1.6rem;
+    height: 1.6rem;
+    background: currentColor;
+    mask: url("/logo.png") center / contain no-repeat;
   }
   nav button {
     display: flex;
