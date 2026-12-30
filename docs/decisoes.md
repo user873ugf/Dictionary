@@ -91,7 +91,16 @@ Observações:
   (o de enviar do Claude, por exemplo). Se o texto chega até ali, ele vai para cima do campo.
 - O Chromium não informa a posição das palavras na barra de endereço, só a do campo. O app mede o
   texto com a mesma fonte (a da interface do sistema, em 14 px, tamanho fixo no Chromium). Só vale
-  para essa barra, reconhecida pela classe `OmniboxViewViews`.
+  para essa barra, reconhecida pela classe, que termina em `OmniboxViewViews` (no Brave é
+  `BraveOmniboxViewViews`).
+
+## Programas feitos em Chromium
+
+- Brave, Discord, Obsidian, Claude e outros só informam o texto se abrem com
+  `--force-renderer-accessibility`. Ligar a acessibilidade do sistema antes de abri-los não basta
+  (testado no Brave e no Electron).
+- O app põe a opção nos atalhos do menu, em cópias em `~/.local/share/applications`, e só depois de
+  um clique do usuário. Os programas da lista de excluídos ficam de fora. Desligar desfaz tudo.
 
 ## Atalhos, popup e início automático no Hyprland
 

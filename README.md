@@ -348,15 +348,18 @@ baixado, clique em **Ligar** no painel "Corretor no PC inteiro" (ou use
 **Configurações › Corretor no PC inteiro**). Na primeira vez, o app compila o plugin que
 desenha as marcas, o que leva cerca de um minuto; depois disso, só quando o Hyprland muda de versão. O painel mostra em qual programa o corretor está e, se um campo não for lido, por quê.
 
-**Brave, Discord, Obsidian e outros feitos em Chromium** só informam o texto quando são abertos com
-`--force-renderer-accessibility`. Feche o programa por completo e abra assim:
+**Brave, Discord, Obsidian, Claude e outros feitos em Chromium** só informam o texto quando são
+abertos com a opção `--force-renderer-accessibility`. Clique em **Ligar nos programas web**, no
+painel do corretor ou em Configurações, e depois feche e abra cada programa. O app põe a opção nos
+atalhos do menu, em cópias em `~/.local/share/applications`; **Desligar** apaga as cópias. Ele também
+cuida dos programas instalados depois. Os da lista de excluídos ficam de fora.
+
+O botão não alcança os programas em Flatpak nem os abertos pelo terminal ou por um atalho do Hyprland.
+Nesses casos, ponha a opção no comando:
 
 ```sh
 brave --force-renderer-accessibility
 ```
-
-Para não ter que lembrar, copie o arquivo `.desktop` do programa de `/usr/share/applications` para
-`~/.local/share/applications` e acrescente a opção na linha `Exec=`.
 
 - **Segurança:** não é um registro de teclas: o texto vem da acessibilidade, não do teclado. Campos
   de senha, campos cujo nome indica cartão, CVV, código, PIN, token ou CPF, os apps da lista de

@@ -15,6 +15,7 @@
   import CorrectorMissing from "./CorrectorMissing.svelte";
   import McpConnect from "./McpConnect.svelte";
   import ShortcutInput from "./ShortcutInput.svelte";
+  import WebApps from "./WebApps.svelte";
   import UnderlineStyleEditor from "./UnderlineStyleEditor.svelte";
   import { defaultBadge } from "../badge";
   import { defaultStyles, styleFor } from "../underline";
@@ -268,10 +269,7 @@
       Acompanhar o que eu escrevo em qualquer app e apontar os erros
     </label>
     {#if draft.monitor.enabled}<CorrectorMissing />{/if}
-    <p class="help">
-      O Brave, o Discord, o Obsidian e outros feitos em Chromium precisam ser abertos com a opção
-      <code>--force-renderer-accessibility</code>.
-    </p>
+    <WebApps />
     <p class="help after">
       O app lê só o campo em que você está digitando (pela acessibilidade do sistema), quando você
       para de digitar, e corrige cada frase no idioma dela. Não é um registro de teclas: o texto fica

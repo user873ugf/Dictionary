@@ -3,6 +3,7 @@
   // está lendo agora e os erros de cada verificação, para conferir em quais
   // apps funciona. A lista fica só nesta janela (some ao fechar o app) e não
   // tem o texto nem as frases, só as palavras marcadas.
+  import WebApps from "./WebApps.svelte";
   import { listen } from "@tauri-apps/api/event";
   import { onDestroy } from "svelte";
   import { isTauri } from "../api";
@@ -78,10 +79,7 @@
       numa palavra marcada ou no selo para ver a explicação. Nada é corrigido no app. O histórico guarda
       só o erro (palavra, tipo, regra e correção); esta lista some ao fechar o Dicionário.
     </p>
-    <p class="note">
-      O Brave, o Discord, o Obsidian e outros feitos em Chromium só informam o texto se forem
-      abertos com a opção <code>--force-renderer-accessibility</code>.
-    </p>
+    <WebApps />
     {#if results.length > 0}
       <div class="row">
         <strong>Verificações</strong>
